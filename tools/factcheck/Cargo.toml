@@ -8,7 +8,7 @@ description = "Checks the design docs against facts.toml (the single source of t
 publish = false
 
 [dependencies]
-toml = "=1.1.6"
+toml = "=1.2.3"
 
 [lints.rust]
 unsafe_code = "forbid"
