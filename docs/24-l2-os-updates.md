@@ -185,7 +185,15 @@ SWUpdate keeps the update state in a bootloader variable (`ustate`: 0 ok, 1 inst
 3 failed). weft reads and writes it through the bootloader's own tool (`fw_printenv`/`fw_setenv`
 from libubootenv, `bg_printenv`/`bg_setenv` for EFI Boot Guard), chosen in the configuration.
 
-### 3.7 Failed installs stop being retried
+### 3.7 weft's state lives outside the slots
+
+On an A/B device the root filesystem changes with every slot switch. The verifier state (its
+anti-rollback marks), the executor's update record and the artifact store must therefore live on
+a partition both slots share (`/data` in the test image), or a slot switch would reset the
+anti-rollback marks and let an older signed deployment be replayed (SYS-013). Found while building
+the test image (2026-12-04); the test image moves the state there with systemd drop-ins.
+
+### 3.8 Failed installs stop being retried
 
 `Failed` and `RolledBack` become device facts the decider passes to the verifier: "artifact X failed
 on this device". The verifier then reports the deployment as failed instead of choosing it again,
@@ -197,9 +205,15 @@ weft-verifier change (08-apps.md, gap 3).
 - **Simulation (turmoil, as for L1):** the state machine with a fake backend and fake bootloader;
   power cuts at every transition and inside every backend call; checks: never confirmed without a
   passing health check, never a reboot without an open gate, never stuck.
-- **VM end to end:** a Yocto `qemux86-64` image with meta-swupdate and EFI Boot Guard (A/B), built
-  once and cached; QEMU with a real crash (not a killed process) during install, before the reboot,
-  during the first boot and during the health check. The L1 NixOS VM test stays for L1.
+- **VM end to end** (decided 2026-12-04: `qemuriscv64` with U-Boot, not `qemux86-64` with EFI Boot
+  Guard, so the bootloader contract and the CPU architecture match the PolarFire Disco Kit and one
+  adapter suffices). Repository weft-yocto: layer `meta-weft`, Yocto 6.0 (wrynose) and meta-swupdate
+  pinned by commit in a kas file, built in `kas-container`. The image boots OpenSBI → U-Boot →
+  `boot.scr` → slot; a second disk labelled `weft-inbox` is the USB stick with a signed deployment
+  and the `.swu`. A harness reads the serial console and kills QEMU for power cuts (a VM crash) and
+  as the board's watchdog (QEMU's RISC-V machine has none that U-Boot arms). Scenarios: good,
+  failing health check, hanging image, power cuts at random points. The L1 NixOS VM test stays
+  for L1.
 - **Hardware:** PolarFire SoC Discovery Kit (U-Boot, RISC-V) first; the CM5 dev kit second
   (Raspberry Pi's own `tryboot` A/B or U-Boot; to decide when we get there).
 
