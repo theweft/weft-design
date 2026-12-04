@@ -399,6 +399,33 @@ STANDARDS: IEC 62443-4-2 CR 2.1
 [[/SECTION]]
 
 [[SECTION]]
+TITLE: Updates
+
+[REQUIREMENT]
+UID: SYS-050
+STATUS: Draft
+VERIFICATION: Test
+TITLE: Updates fall back on their own
+STATEMENT: >>>
+An operating system update that does not pass its health check, or does not boot, shall leave the device running the previous version without outside help, also across power cuts at any point of the update.
+<<<
+DOCS: docs/24 §3.3, §3.6
+STANDARDS: CRA Annex I Part I 2(c)
+
+[REQUIREMENT]
+UID: SYS-051
+STATUS: Draft
+VERIFICATION: Test
+TITLE: Activation is gated
+STATEMENT: >>>
+An update shall take effect (reboot, slot switch, restart) only when its signed activation policy allows it; staging it shall not activate it, also not through a power cut.
+<<<
+DOCS: docs/08 (activation gates), docs/24 §3.5
+STANDARDS: UNECE R156 (safe state and user information before an update is executed)
+
+[[/SECTION]]
+
+[[SECTION]]
 TITLE: Platform
 
 [REQUIREMENT]

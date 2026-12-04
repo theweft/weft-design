@@ -4,7 +4,7 @@ The first L2 step: weft-agent installs signed operating system images on Yocto A
 SWUpdate, activates them behind gates, and confirms or rolls back after the reboot. Builds on the
 L1 agent ([20-agent.md](20-agent.md) §4, §5), activation gates ([08-apps.md](08-apps.md)) and
 persistence ([11-time-and-persistence.md](11-time-and-persistence.md)). Status: proposal,
-2026-12-04. bootc and Podman follow behind the same interface (§3.1).
+2026-12-04; order step 1 implemented (§8). bootc and Podman follow behind the same interface (§3.1).
 
 ## 1. Where L1 stops
 
@@ -37,18 +37,27 @@ interface (G10).
 
 ```rust
 trait OsBackend {
-    /// Writes the artifact to the inactive slot. Returns once it is durable.
-    fn install(&mut self, artifact: &Path, digest: &Digest) -> Result<(), ExecError>;
-    /// What the bootloader says about the running slot after a reboot.
-    fn boot_state(&self) -> Result<BootState, ExecError>;   // Ok | Testing | Failed | Unknown
+    /// Writes the artifact to the inactive slot, without arming it. Returns once durable.
+    fn install(&mut self, artifact: &Path) -> Result<(), String>;
+    /// Arms the written slot for the next boot (at activation, after the gate).
+    fn arm(&mut self) -> Result<(), String>;
+    /// What the bootloader says: Idle | Pending (armed) | Testing | FellBack.
+    fn boot_state(&self) -> Result<BootState, String>;
     /// Makes the running slot permanent / gives it up (the next boot falls back).
     fn confirm(&mut self) -> Result<(), ExecError>;
     fn reject(&mut self) -> Result<(), ExecError>;
 }
 ```
 
-Activation (the reboot) is not part of the backend: gates and `systemctl reboot` are the same for
-every A/B backend.
+Activation (gate, then reboot) is not part of the backend: gates and `systemctl reboot` are the
+same for every A/B backend.
+
+**Writing and arming are separate** (found while building the simulation, 2026-12-04). If the
+install also armed the new slot, as `SWUpdate` does by default when `sw-description` sets the
+bootloader variables, any power cut while the update waits for its gate would boot it, and the
+gate would be bypassed (SYS-051). The `SWUpdate` backend therefore must not switch slots during
+`install`; `arm` sets the bootloader variables afterwards. How to configure that in
+`sw-description` is checked in the VM image (§6).
 
 ### 3.2 Artifact store
 
@@ -77,10 +86,15 @@ action it announces** (SYS-007):
 | A power cut in | On restart |
 |---|---|
 | Installing | Install again from the start (SWUpdate writes the inactive slot only; idempotent) |
-| Installed | Wait for the gate again |
-| Activating (before the reboot happened) | Boot state still `Ok` on the old slot: the switch did not happen, back to Installed |
+| Installed | Still the old slot (not armed): wait for the gate again |
+| Activating, before arming | Boot state `Idle`: arm, reboot |
+| Activating, after arming | The power cut was the reboot: the bootloader boots the new slot (`Testing`) |
 | Testing | Health check again; the bootloader's boot counter limits how often |
+| Testing, after confirming | Boot state `Idle`: `Confirmed` |
 | Rejected (before the reboot) | Reject again, reboot |
+
+The full table, including what the bootloader may report in each phase, is in weft-agent
+`crates/weft-executor/src/os_update.rs`.
 
 ### 3.4 SWUpdate as a one-shot process, not through its IPC
 
@@ -181,12 +195,12 @@ weft-verifier change (08-apps.md, gap 3).
 
 ## 5. Requirements (proposed)
 
-System (weft-design, Draft):
+System (weft-design `requirements/system.sdoc`, Draft since 2026-12-04):
 
-- **SYS-0xx Updates fall back on their own:** an operating system update that does not pass its
+- **SYS-050 Updates fall back on their own:** an operating system update that does not pass its
   health check, or does not boot, shall leave the device running the previous version without
   outside help.
-- **SYS-0xx Activation is gated:** an update shall take effect (reboot, slot switch, restart) only
+- **SYS-051 Activation is gated:** an update shall take effect (reboot, slot switch, restart) only
   when its signed activation policy allows it.
 
 weft-agent (component): artifact store with double digest check; persisted install state machine;
@@ -208,3 +222,27 @@ installs as device facts.
    crashes.
 3. Gates (time window, inhibitor locks) and failed installs as device facts (verifier change).
 4. PolarFire Disco Kit on real hardware.
+
+## 8. Implemented (2026-12-04)
+
+Order step 1, in weft-agent's new `weft-executor` crate (requirements AGT-020 to AGT-022,
+satisfying SYS-006, SYS-007 and the Draft SYS-050, SYS-051):
+
+- `artifacts::ArtifactStore`: `<dir>/sha256-<hex>`, atomic writes, digest checked on the way in
+  and again before use (a damaged file is removed), size limit, free-space check before writing
+  (`FreeSpace` trait; the real `statvfs` implementation comes with step 2), `retain`.
+- `os_update::OsUpdater`: the phases of §3.3 saved with the decider's checksummed `FileStore`,
+  `resume` after every boot, `install` idempotent; an artifact that failed or was rolled back is
+  refused. Backend trait `OsBackend` (`install`, `arm`, `boot_state`, `confirm`, `reject`) and
+  `Host` (`reboot`, `health_check`). Activation has no gates yet (always open).
+- Simulation (`tests/power_cuts.rs`, turmoil's filesystem): a fake backend and a fake U-Boot-style
+  bootloader (update state, boot counter, limit 3) keep their state in files; one to three power
+  cuts at random filesystem operations per run, 200 seeds per case. A good image always ends
+  confirmed and running; an image failing its health check, or hanging before weft runs, always
+  ends rolled back on the old image; nothing is confirmed without a passing health check; no run
+  gets stuck. Deliberately broken variants are caught (confirming without the health check, not
+  saving `Activating`, treating an unarmed slot as confirmed, saving `Confirmed` before the
+  bootloader is told).
+- Found while building it: writing and arming must be separate steps (§3.1).
+- Not yet: the `SWUpdate` backend, streaming file I/O in the store, gates, wiring into the
+  `weft-agent` executor process, failed installs as device facts.
