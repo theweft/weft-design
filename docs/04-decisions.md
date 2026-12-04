@@ -147,6 +147,15 @@ Rust hub that wires the endpoints from the board netlist and keeps them causally
 be emulated; `tryboot`/`autoboot.txt` would be emulated in the machine model. Slow and Linux-first,
 so it complements weft-sim rather than replacing it. Candidates in [09-prior-art.md](09-prior-art.md).
 
+### Event scheduler
+
+Proposed 2026-12-04, not decided: [23-scheduler.md](23-scheduler.md). A deterministic scheduler
+for several initiators (test benches, embedded-hal drivers, later external simulators) next to the
+chip models, in weft-parts, without NeXosim: initiators are blocking threads that hand over a
+baton (one runs at a time), same-time events run model events first and then first in, first out,
+and a quantum trades exact order for speed (default 0). The later CM5 twin hub is the same
+scheduler with external initiators synchronised over a socket.
+
 ### Pins and nets
 
 Proposed 2026-11-24, not decided: [21-pins-and-nets.md](21-pins-and-nets.md). Nets carry one of

@@ -57,6 +57,8 @@ Key values, decisions and assumptions of weft. The source of truth is [facts.tom
 | `ext.cm5_vin_min` | 4.75 V | external | draft | CM5: the 5 V rail must rise monotonically to at least this and stay above it (datasheet §3.1) ([source](https://datasheets.raspberrypi.com/cm5/cm5-datasheet.pdf), checked 2026-11-24) |
 | `ext.cm5_rail_out_ma` | 600 mA | external | draft | CM5: maximum load on each of the 3.3 V and 1.8 V outputs (datasheet §3, pins 84 to 90) ([source](https://datasheets.raspberrypi.com/cm5/cm5-datasheet.pdf), checked 2026-11-24) |
 | `ext.cm5_gpio_total_ma` | 50 mA | external | draft | CM5: maximum total current on all 28 GPIO pins (datasheet, GPIO bank) ([source](https://datasheets.raspberrypi.com/cm5/cm5-datasheet.pdf), checked 2026-11-24) |
+| `ext.nexosim_version` | v1.0.0 | external | draft | Latest NeXosim release (2026-02-03); commits up to 2026-12-04 ([source](https://github.com/asynchronics/nexosim/releases), checked 2026-12-04) |
+| `ext.nexosim_dependencies` | about 23 | external | draft | Non-optional dependencies in nexosim/Cargo.toml (v1.0.0 line, default features) ([source](https://github.com/asynchronics/nexosim/blob/main/nexosim/Cargo.toml), checked 2026-12-04) |
 
 ## funding
 
@@ -137,6 +139,7 @@ Key values, decisions and assumptions of weft. The source of truth is [facts.tom
 |---|---|---|---|---|
 | `sim.i2c_default_speed` | 100 kHz | decision | decided | Default SCL speed of a simulated I2C bus (standard mode, as on the Pi's i2c_arm) |
 | `sim.at24_write_cycle_ms` | 5 ms | decision | decided | Default EEPROM write cycle t_WR in the at24 model: the 24LC32A datasheet maximum |
+| `sim.sched_default_quantum` | 0 | decision | draft | Default scheduler quantum: initiators synchronise at every transaction (docs/23 §3.4) |
 
 ## survey
 
