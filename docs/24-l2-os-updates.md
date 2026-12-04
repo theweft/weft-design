@@ -1,0 +1,210 @@
+# L2: OS updates with SWUpdate (draft)
+
+The first L2 step: weft-agent installs signed operating system images on Yocto A/B devices through
+SWUpdate, activates them behind gates, and confirms or rolls back after the reboot. Builds on the
+L1 agent ([20-agent.md](20-agent.md) §4, §5), activation gates ([08-apps.md](08-apps.md)) and
+persistence ([11-time-and-persistence.md](11-time-and-persistence.md)). Status: proposal,
+2026-12-04. bootc and Podman follow behind the same interface (§3.1).
+
+## 1. Where L1 stops
+
+- `Install{component, artifact}` reaches the executor with a digest only. There is no artifact
+  store: the `on_install` hook must find the bytes itself.
+- Success means "the hook exited 0". Nothing follows the device through the reboot, so an update
+  that boots but is broken is never noticed, and nothing rolls back.
+- No activation gates: the hook activates whenever it likes.
+- A failed install is reported but not fed back to the verifier, so it is decided again on every
+  round (docs/08, "Gaps in weft-verifier" 3).
+
+## 2. What L2 step 1 adds
+
+1. A **content-addressed artifact store** the executor installs from.
+2. An **install state machine** per component that survives power cuts and reboots.
+3. An **SWUpdate backend** for A/B images.
+4. **Activation gates** (first set) and the reboot.
+5. **Health check, confirm or roll back** after the reboot, with the bootloader as the last line.
+6. **Failed installs as device facts**, so the verifier stops choosing them.
+
+## 3. Decisions (proposed)
+
+### 3.1 Backends are compiled into the executor, behind Cargo features
+
+Resolves the open point in 20-agent.md §4. The executor already is the privileged boundary; a
+separate privileged helper per backend would add a second IPC and a second process to harden for
+no gain. A device image builds only the backends it needs (`backend-swupdate`, later
+`backend-bootc`, `backend-podman`). Third-party backends as separate processes stay with the plugin
+interface (G10).
+
+```rust
+trait OsBackend {
+    /// Writes the artifact to the inactive slot. Returns once it is durable.
+    fn install(&mut self, artifact: &Path, digest: &Digest) -> Result<(), ExecError>;
+    /// What the bootloader says about the running slot after a reboot.
+    fn boot_state(&self) -> Result<BootState, ExecError>;   // Ok | Testing | Failed | Unknown
+    /// Makes the running slot permanent / gives it up (the next boot falls back).
+    fn confirm(&mut self) -> Result<(), ExecError>;
+    fn reject(&mut self) -> Result<(), ExecError>;
+}
+```
+
+Activation (the reboot) is not part of the backend: gates and `systemctl reboot` are the same for
+every A/B backend.
+
+### 3.2 Artifact store
+
+- `<state>/artifacts/sha256/<hex>`, written atomically (temp file, fsync, rename, fsync the
+  directory: the L1 `write_atomic` discipline). The transport fills it; for offline devices the
+  inbox gets an `artifacts/` directory next to the documents (USB stick).
+- The digest is checked when the file enters the store **and again by the executor while it
+  streams the file to the backend**, so a file changed in between is not installed.
+- Garbage collection keeps the artifacts of the running and the staged state, nothing else.
+- Size limit per artifact from local configuration. **Free space is checked before staging**: an
+  artifact that does not fit fails the install with "not enough space to stage", reported like
+  any other failure, instead of filling the disk.
+
+### 3.3 Install state machine
+
+One record per component in the executor's `FileStore`. **Every transition is saved before the
+action it announces** (SYS-007):
+
+```
+ Staged ──► Installing ──► Installed ──(gate open)──► Activating ──(reboot)──► Testing
+                │                                                                │
+                └──► Failed (reported, device fact)          health ok ──► Confirmed
+                                                              health bad ─► Rejected ──(reboot)──► RolledBack
+```
+
+| A power cut in | On restart |
+|---|---|
+| Installing | Install again from the start (SWUpdate writes the inactive slot only; idempotent) |
+| Installed | Wait for the gate again |
+| Activating (before the reboot happened) | Boot state still `Ok` on the old slot: the switch did not happen, back to Installed |
+| Testing | Health check again; the bootloader's boot counter limits how often |
+| Rejected (before the reboot) | Reject again, reboot |
+
+### 3.4 SWUpdate as a one-shot process, not through its IPC
+
+The executor runs `swupdate -i <artifact> -k <public key> -e <selection>` and waits for it.
+
+- **No C ABI coupling.** The daemon's IPC is a native C `struct` with a union (`ipc_message`),
+  with no wire format specification; its encoding still changes (2026-12: an endianness fix).
+  Reimplementing it in Rust would break silently; linking the LGPL-2.1 client library needs C in
+  the executor.
+- **Works with a stock Yocto build** (meta-swupdate); no daemon needs to run.
+- Progress reporting (the daemon's progress socket) can come later; one-shot exit status is enough
+  for the state machine.
+- Baseline: SWUpdate <!--f:ext.swupdate_baseline-->2026.05.2<!--/f-->.
+
+**Known limitation: the whole image is staged first.** A device needs free space for one image
+beside its A/B slots. Streaming (no staged copy) is left for later, with the path already found:
+
+- One-shot mode can stream: in 2026.05.2, `-i` opens the path and only calls sequential `read()`
+  (`core/install_from_file.c`), so `swupdate -i /dev/stdin` fed through a pipe should work
+  (read in the source, not yet tested). Internally one-shot mode is the daemon with a built-in
+  client, so it must not run beside `swupdate.service`.
+- Streaming means root SWUpdate parses bytes before weft's whole-file digest is known. To keep
+  "only verified bytes reach a privileged parser", the deployment would pin a **chunk manifest**
+  (SHA-256 per fixed-size chunk) and the executor would check each chunk before forwarding it,
+  which also gives resumable and multi-source downloads.
+- It needs a data path from the transport to the executor (a pipe's file descriptor over the
+  socket), which does not exist yet.
+
+Trigger: the first target device that cannot stage an image. The daemon IPC stays out either way;
+a device that already runs `swupdate.service` would get a backend on SWUpdate's own client library.
+
+**Two signatures, on purpose.** weft's signed deployment pins the `.swu` digest; SWUpdate checks its
+own signed `sw-description` (`CONFIG_SIGNED_IMAGES`) with a key built into the image. A compromised
+weft key alone cannot install an image the vendor did not sign, and vice versa. Development images
+may turn SWUpdate's check off; production profiles require it.
+
+**Slot selection.** The executor reads the running slot (from the bootloader or the kernel command
+line, per configuration) and passes the matching `-e` selection for the other one
+(`stable,copy2` when running from A), so the image is never written to the running slot.
+
+**Lua and shell in images:** off by default (07-minimal-tcb.md §3); an image that needs a handler
+outside the built-in set is a profile decision.
+
+### 3.5 Activation gates, first set
+
+Evaluated in the executor (08-apps.md), on the signed policy in the deployment document.
+
+| Gate | L2 step 1 |
+|---|---|
+| Immediately | yes (default) |
+| Time window (UTC) | yes |
+| App veto | yes: systemd inhibitor locks (`shutdown` or `sleep` blockers via logind), as apps already use them |
+| Device state (battery, idle) | later: needs a local device-state source |
+| Approval (technician, user) | later |
+
+An open gate leads to `Activating`, then `systemctl reboot`. Emergency override is an explicit
+right in the policy (08-apps.md).
+
+### 3.6 Health check, confirm, roll back
+
+After the reboot the executor finds a component in `Activating` and asks the backend for the boot
+state.
+
+- `Testing`: run the health check, at most <!--f:agent.health_check_timeout-->5 min<!--/f-->:
+  1. weft itself works: the decider starts and verifies its stored documents;
+  2. the units the profile lists are `active` (`systemctl is-active`);
+  3. an optional local health command (trusted configuration, like L1 hooks).
+- All pass: `confirm` (SWUpdate's update state `ok`, boot counter cleared) → `Confirmed`.
+- One fails or the time runs out: `reject` (state `failed`), reboot; the bootloader boots the old
+  slot → `RolledBack`.
+- **The bootloader is the last line.** When the new slot hangs before weft runs, nothing in user
+  space can help: the hardware watchdog and the boot counter (`bootcount`/`bootlimit` in U-Boot,
+  the equivalent in EFI Boot Guard) fall back on their own. weft only has to notice afterwards
+  (boot state `Ok` on the old slot while the record says `Activating` or `Testing` →
+  `RolledBack`).
+
+SWUpdate keeps the update state in a bootloader variable (`ustate`: 0 ok, 1 installed, 2 testing,
+3 failed). weft reads and writes it through the bootloader's own tool (`fw_printenv`/`fw_setenv`
+from libubootenv, `bg_printenv`/`bg_setenv` for EFI Boot Guard), chosen in the configuration.
+
+### 3.7 Failed installs stop being retried
+
+`Failed` and `RolledBack` become device facts the decider passes to the verifier: "artifact X failed
+on this device". The verifier then reports the deployment as failed instead of choosing it again,
+until a newer deployment arrives (a new version, a new artifact, or an explicit retry). Needs a
+weft-verifier change (08-apps.md, gap 3).
+
+## 4. Testing
+
+- **Simulation (turmoil, as for L1):** the state machine with a fake backend and fake bootloader;
+  power cuts at every transition and inside every backend call; checks: never confirmed without a
+  passing health check, never a reboot without an open gate, never stuck.
+- **VM end to end:** a Yocto `qemux86-64` image with meta-swupdate and EFI Boot Guard (A/B), built
+  once and cached; QEMU with a real crash (not a killed process) during install, before the reboot,
+  during the first boot and during the health check. The L1 NixOS VM test stays for L1.
+- **Hardware:** PolarFire SoC Discovery Kit (U-Boot, RISC-V) first; the CM5 dev kit second
+  (Raspberry Pi's own `tryboot` A/B or U-Boot; to decide when we get there).
+
+## 5. Requirements (proposed)
+
+System (weft-design, Draft):
+
+- **SYS-0xx Updates fall back on their own:** an operating system update that does not pass its
+  health check, or does not boot, shall leave the device running the previous version without
+  outside help.
+- **SYS-0xx Activation is gated:** an update shall take effect (reboot, slot switch, restart) only
+  when its signed activation policy allows it.
+
+weft-agent (component): artifact store with double digest check; persisted install state machine;
+SWUpdate backend; gates (time window, inhibitor locks); health check and confirm/reject; failed
+installs as device facts.
+
+## 6. Open questions
+
+- The exact SWUpdate configuration for the update state on each bootloader (check in the VM image
+  first): whether SWUpdate or the bootloader script sets `testing` on the first boot.
+- Who provisions SWUpdate's public key and how it is rotated (image build vs. weft delegation).
+- Whether the health check should report to the transport (a "boot OK" message) before confirming.
+- Delta updates (SWUpdate delta, zchunk) and link-aware transfers (12-case-study.md) are later.
+
+## 7. Order
+
+1. Artifact store and state machine with a fake backend, in the turmoil simulation.
+2. SWUpdate backend and bootloader adapters; Yocto VM image with A/B; end-to-end test with real
+   crashes.
+3. Gates (time window, inhibitor locks) and failed installs as device facts (verifier change).
+4. PolarFire Disco Kit on real hardware.

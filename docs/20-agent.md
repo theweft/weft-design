@@ -87,7 +87,7 @@ A compromised transport process can hold connections open but cannot forge signe
 
 The executor stays small because existing tools do the heavy lifting.
 
-**Open:** whether the backends are compiled into the executor behind features, or run as separate small privileged helpers. To decide with the first backend.
+**Proposed (docs/24 §3.1):** backends are compiled into the executor behind Cargo features; separate privileged helpers would add an IPC without a gain. Third-party backends stay with the plugin interface (G10).
 
 ## 5. First milestone: the turmoil simulation
 
@@ -142,8 +142,8 @@ The `weft-agent` binary runs without weft networking:
 
 - G10: the IPC between processes and to plugins.
 - G1: onboarding and key enrollment.
-- How the executor packages its backends (§4).
-- Health check definition per profile, and how long to wait before confirming.
+- How the executor packages its backends (§4): proposed in docs/24 §3.1.
+- Health check definition per profile, and how long to wait before confirming: first proposal in docs/24 §3.6.
 - Secrets delivery to apps (G4).
 - Pure relays without a decider share everything they receive; real relays should run at least the verifier's signature checks.
 - Delegations that are expired or no longer authorized stay pending on nodes that see them only later; whether they should travel is open.

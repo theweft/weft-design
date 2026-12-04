@@ -337,6 +337,16 @@ code = [
   { repo = "weft-parts", file = "src/sim/sched.rs", pattern = "const DEFAULT_QUANTUM: Duration = Duration::from_nanos({value});" },
 ]
 
+# --- Agent, L2 OS updates (docs/24) ------------------------------------------------------
+
+[[fact]]
+id = "agent.health_check_timeout"
+value = 300
+text = "5 min"
+kind = "decision"
+status = "draft"
+note = "Longest time the health check after an OS update may take before the update is rejected (seconds)"
+
 # --- Default scope profile (docs/05 §2.3) -----------------------------------------------
 
 [[fact]]
@@ -627,6 +637,14 @@ text = "about 23"
 kind = "external"
 note = "Non-optional dependencies in nexosim/Cargo.toml (v1.0.0 line, default features)"
 source = "https://github.com/asynchronics/nexosim/blob/main/nexosim/Cargo.toml"
+checked = 2026-12-04
+
+[[fact]]
+id = "ext.swupdate_baseline"
+value = "2026.05.2"
+kind = "external"
+note = "SWUpdate release weft targets first; 2026.12 (2026-12-02) is newer but only days old"
+source = "https://github.com/sbabic/swupdate/tags"
 checked = 2026-12-04
 
 # --- Estimates (docs/17) ----------------------------------------------------------------

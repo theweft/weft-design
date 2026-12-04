@@ -4,6 +4,12 @@
 
 Key values, decisions and assumptions of weft. The source of truth is [facts.toml](facts.toml); docs refer to entries with inline markers, and `just check` verifies them.
 
+## agent
+
+| Id | Value | Kind | Status | Note |
+|---|---|---|---|---|
+| `agent.health_check_timeout` | 5 min | decision | draft | Longest time the health check after an OS update may take before the update is rejected (seconds) |
+
 ## brand
 
 | Id | Value | Kind | Status | Note |
@@ -59,6 +65,7 @@ Key values, decisions and assumptions of weft. The source of truth is [facts.tom
 | `ext.cm5_gpio_total_ma` | 50 mA | external | draft | CM5: maximum total current on all 28 GPIO pins (datasheet, GPIO bank) ([source](https://datasheets.raspberrypi.com/cm5/cm5-datasheet.pdf), checked 2026-11-24) |
 | `ext.nexosim_version` | v1.0.0 | external | draft | Latest NeXosim release (2026-02-03); commits up to 2026-12-04 ([source](https://github.com/asynchronics/nexosim/releases), checked 2026-12-04) |
 | `ext.nexosim_dependencies` | about 23 | external | draft | Non-optional dependencies in nexosim/Cargo.toml (v1.0.0 line, default features) ([source](https://github.com/asynchronics/nexosim/blob/main/nexosim/Cargo.toml), checked 2026-12-04) |
+| `ext.swupdate_baseline` | 2026.05.2 | external | draft | SWUpdate release weft targets first; 2026.12 (2026-12-02) is newer but only days old ([source](https://github.com/sbabic/swupdate/tags), checked 2026-12-04) |
 
 ## funding
 

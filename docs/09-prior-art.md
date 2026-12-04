@@ -79,7 +79,11 @@ design, not its code), **Integrate** (supported through an adapter or plugin), *
 | MQTT brokers (Mosquitto, NanoMQ, HiveMQ CE) | Integrate | Interop via the Zenoh MQTT plugin and broker bridging |
 | EMQX ≥ 5.9 | Rejected | Business Source License |
 | DDS (Cyclone, Fast DDS) | Integrate | LAN and robotics; via Zenoh bridge |
-| SWUpdate | Adopted (embedded OTA, preferred) | Flexible handlers, local web UI, GPL-2.0 is fine as a separate program |
+| SWUpdate | Adopted (embedded OTA, preferred) | Flexible handlers, local web UI, GPL-2.0 is fine as a separate program. weft runs it as a one-shot process (`swupdate -i`), not through its daemon IPC: that is a native C struct union without a wire specification (LGPL-2.1 client library); see [24-l2-os-updates.md](24-l2-os-updates.md) |
+| meta-swupdate | Adopted (planned, L2 VM and device images) | Yocto layer for SWUpdate; builds the A/B test image for the L2 end-to-end tests |
+| EFI Boot Guard (Siemens) | Adopted (planned, x86-64 VM A/B) | A/B boot loader for UEFI with a boot counter and update state that SWUpdate supports; used for the qemux86-64 test image; `bg_setenv` confirms or rejects |
+| libubootenv | Adopted (planned, U-Boot devices) | Library and `fw_printenv`/`fw_setenv` for the U-Boot environment (LGPL-2.1, used as a separate program); how weft reads and writes SWUpdate's update state on U-Boot boards |
+| Raspberry Pi `tryboot` / `autoboot.txt` | Evaluate (CM5 A/B) | The Pi firmware's own one-shot boot of the other partition, an alternative to U-Boot for A/B on the CM5; decided when the CM5 is the target |
 | RAUC | Integrate | Clean A/B model; alternative plugin |
 | OSTree / bootc | Adopted (image-mode profile) | OS as OCI image for larger devices; Yocto + OSTree is proven (Torizon, Foundries) |
 | MCUboot | Adopted (MCU profile) | Standard secure bootloader with A/B slots |
