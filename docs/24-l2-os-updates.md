@@ -131,6 +131,16 @@ own signed `sw-description` (`CONFIG_SIGNED_IMAGES`) with a key built into the i
 weft key alone cannot install an image the vendor did not sign, and vice versa. Development images
 may turn SWUpdate's check off; production profiles require it.
 
+**Flags and the U-Boot contract** (implemented 2026-12-04, weft-agent `weft-executor::swupdate`).
+`-m` (`--no-state-marker`) keeps SWUpdate from setting the update state; weft arms the slot itself.
+The install marker (`-M` would turn it off) stays on. **A weft image's `sw-description` must not
+switch slots** (no `bootenv` entry for the slot variable). The U-Boot environment carries
+`weft_slot` (`a`/`b`), `ustate` and U-Boot's boot counter (`upgrade_available`, `bootcount`,
+`bootlimit`). Arming sets `weft_slot`, `ustate=1`, `upgrade_available=1`, `bootcount=0` in one
+`fw_setenv -s` write; the board's boot script turns `ustate=1` into `2` on the first boot, and its
+`altbootcmd` switches back and sets `ustate=3`. Confirm clears the three; reject sets `bootcount`
+to `bootlimit`. Free space comes from POSIX `df -Pk` (no `unsafe` `statvfs`, no new dependency).
+
 **Slot selection.** The executor reads the running slot (from the bootloader or the kernel command
 line, per configuration) and passes the matching `-e` selection for the other one
 (`stable,copy2` when running from A), so the image is never written to the running slot.
@@ -244,5 +254,8 @@ satisfying SYS-006, SYS-007 and the Draft SYS-050, SYS-051):
   saving `Activating`, treating an unarmed slot as confirmed, saving `Confirmed` before the
   bootloader is told).
 - Found while building it: writing and arming must be separate steps (§3.1).
-- Not yet: the `SWUpdate` backend, streaming file I/O in the store, gates, wiring into the
-  `weft-agent` executor process, failed installs as device facts.
+- Then (same day): the `SWUpdate` backend and the U-Boot environment adapter (§3.4), tested with
+  fake `swupdate`/`fw_printenv`/`fw_setenv` executables and U-Boot's boot-counter logic between
+  reboots (AGT-023); free space from `df -Pk`.
+- Not yet: the Yocto VM image and its U-Boot boot script, streaming file I/O in the store, gates,
+  wiring into the `weft-agent` executor process, failed installs as device facts.
