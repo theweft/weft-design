@@ -191,8 +191,8 @@ Order step 3: another simulator joins a run as an initiator. Implemented in weft
   plugin, a Renode C# peripheral and a Python script can all speak it, and a session log reads by
   eye. Binary framing can come with a measured need (§7 step 2); the socket round trip, not the
   parsing, will dominate.
-- **Requests:** `sync <t>` (reached `t`, nothing happened; the reply names when the board's
-  models next change state on their own, see §9.4), `i2c <t> <bus> <addr> w<hex>|r<n>...`
+- **Requests:** `sync <t>` (reached `t`, nothing happened; the reply names the earliest time
+  anything else can change a net, see §9.4), `i2c <t> <bus> <addr> w<hex>|r<n>...`
   (Linux `i2c_msg` list; reply with the end time and the read bytes, or `nack`), `drive`, `net`,
   `watch`, `wait <t> <net> rising|falling|any [timeout]` (the sleeping MCU: resumes at the edge or
   timeout, exactly), `bye <t>`.
@@ -259,15 +259,22 @@ The MCU's pins on the board's nets, both ways, in the same Renode test:
   requests (PB0 to EEPROM_WP).
 - **Edges at their own time.** Events only travel with replies, and a firmware asleep in WFI
   sends nothing. So with input nets the peripheral keeps a Renode timer that syncs with the hub,
-  and the hub's `sync` reply names `next`, when the board's models next change state on their
-  own (an ADC conversion ending). The timer fires at `next`, so a model's edge reaches the pin at
-  its exact time, and at least every `syncPeriod` (100 µs by default) for edges other
-  initiators make, which can be late by up to that period (the lookahead of §3.4). `watch` now
+  and the hub's `sync` reply names `next`: the earliest time anything else can change a net, a
+  model changing state on its own (an ADC conversion ending) or another initiator resuming
+  (after a delay or at a wait's timeout; one waiting for an edge without timeout can only react
+  to such a change). With quantum zero a `sync` also lets the initiators due at its time run
+  first, and the peripheral syncs right after each of its own transfers and drives, so a
+  reaction at the same nanosecond is heard too. The timer fires at `next`: every edge reaches
+  the pin at its exact time, this is conservative lookahead in the Chandy–Misra–Bryant sense
+  with the hub computing the bound. `syncPeriod` (100 µs) is only the longest gap between syncs;
+  it matters with a hub quantum, where `next` can lie behind the simulator (§3.4). `watch`
   answers with the net's full name and its level.
 - **Firmware:** with WP driven high the EEPROM acknowledges a page write and keeps its data;
   then the ADC's ALERT/RDY serves as conversion-ready, and the firmware sleeps in WFI between
   reads of A1 until the pin falls.
-- **Result:** WP protects (`aabbccdd` kept); ADC 16000 (1.0 V) after two interrupts. On the hub
+- **Result:** WP protects (`aabbccdd` kept); ADC 16000 (1.0 V) after two interrupts. An
+  in-process probe pulsing ALERT at 8.4 and 8.5 ms is heard by Renode with syncs at exactly those
+  times. On the hub
   clock both ALERT falls are conversion ends, and the firmware's next bus use is at the same
   nanosecond: Renode charges no virtual time for the interrupt entry and the few instructions
   before the access. The sessions of three runs are byte-identical up to the end of the
@@ -300,7 +307,5 @@ The MCU's pins on the board's nets, both ways, in the same Renode test:
 
 - QEMU (the CM5 twin, docs/04); a Remote Port adapter if QEMU's upstream series lands.
 - UART, SPI and CAN requests (the interface table in docs/21).
-- A `next` hint that covers other initiators too (their next request time), so their edges are
-  exact as well, not just within `syncPeriod`.
 - Several external simulators synchronising with each other only through the hub works by
   construction (each is an initiator), but is not tested with two processes yet.
