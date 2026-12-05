@@ -3,8 +3,8 @@
 How several active parts of a simulated system (a test bench, MCU firmware, later QEMU and Renode)
 share virtual time with the chip models, deterministically. Builds on the time-aware models
 ([04-decisions.md](04-decisions.md), "Time in the models") and the board simulation
-([21-pins-and-nets.md](21-pins-and-nets.md)). Status: proposal; the first step (§7) is implemented
-in weft-parts (unreleased), see §8.
+([21-pins-and-nets.md](21-pins-and-nets.md)). Status: proposal; steps 1 and 3 of §7 are implemented
+in weft-parts (unreleased), see §8 and §9.
 
 ## 1. What exists and what is missing
 
@@ -171,4 +171,61 @@ In weft-parts (`weft_parts::sim::Scheduler`, requirements PRT-013 to PRT-016, un
   `ads1x1x` driver runs unchanged as an initiator; a quantum of 1 ms cuts 101 handovers to about
   10; a panic stops the run with the initiator's name; waiting initiators are listed and their
   threads end when the scheduler is dropped.
-- Not yet: external initiators (§7 step 3), a handover benchmark, SPI.
+- Not yet: a handover benchmark (§7 step 2), SPI. External initiators: §9.
+
+## 9. External initiators (2026-12-05)
+
+Order step 3: another simulator joins a run as an initiator. Implemented in weft-parts
+(`Scheduler::spawn_external`, module `sim::external`, requirement PRT-017).
+
+### 9.1 Decisions (proposed)
+
+- **One bridge initiator per external simulator.** `spawn_external(name, stream)` spawns an
+  ordinary initiator whose body reads requests from the stream and performs them through `Cx`.
+  The scheduler core is unchanged: ordering, quantum and edge waits are the rules of §3, so an
+  external simulator and an in-process initiator doing the same see the same times (tested).
+- **Any byte stream.** TCP, a Unix socket or a child's stdin/stdout; the caller connects it.
+  A hanging simulator is the transport's business (a read timeout on the socket).
+- **Text lines, versioned.** `hello 1 <name>` first; then request/reply, one at a time, each
+  request carrying the simulator's time `t` in absolute nanoseconds, never going backwards. A QEMU
+  plugin, a Renode C# peripheral and a Python script can all speak it, and a session log reads by
+  eye. Binary framing can come with a measured need (§7 step 2); the socket round trip, not the
+  parsing, will dominate.
+- **Requests:** `sync <t>` (reached `t`, nothing happened), `i2c <t> <bus> <addr> w<hex>|r<n>...`
+  (Linux `i2c_msg` list; reply with the end time and the read bytes, or `nack`), `drive`, `net`,
+  `watch`, `wait <t> <net> rising|falling|any [timeout]` (the sleeping MCU: resumes at the edge or
+  timeout, exactly), `bye <t>`.
+- **Lookahead is the external simulator's.** It decides how far it runs between requests; with
+  quantum `q` the hub lets it run `q` ahead of global time without handing over (§3.4). The
+  `hello` reply says `q`. For I2C at 400 kHz a byte is about 22 µs, the natural lookahead
+  (docs/04); a firmware that only talks I2C can sync once per transaction.
+- **Watched nets are delivered by simulated time.** Before every reply the hub sends
+  `event <at> <net> <state>` for changes of watched nets that are after the `watch` and not later
+  than the reply's time, ordered by time. Found while testing: with a quantum another initiator
+  can make a change at 5 ms before the external simulator, at 0 ms, even watches; ordering by when
+  changes were recorded lost it, and sending it at once would tell the simulator its future. Now
+  it is held until the simulator's time reaches it, so events are late by up to `q`, never early.
+- **Failures stop the run.** Bad syntax, time going backwards, an unknown net or bus, or the
+  stream closing before `bye` (a crashed simulator) get `err <message>` where the stream still
+  works and end the run with `RunError::External { initiator, message }`: a co-simulation that
+  silently loses a party gives wrong results.
+
+### 9.2 Tests
+
+A scripted fake simulator on a real TCP socket, next to the HAT's chip models: an EEPROM write,
+its read-back after the write cycle, the ADS1115 comparator setup and an ALERT wait give exactly
+the times of the same steps as an in-process initiator; a `nack` from an absent address; watched
+edges before the reply in time order, with quantum 0 and with an 8 ms quantum (one sync late,
+original times); changes made ahead of time held until due; the same session gives the same trace
+over six runs; a backwards time, a wrong protocol version, an unknown net and a disconnect each
+stop the run with the initiator's name.
+
+### 9.3 Not yet
+
+- A real external simulator: a QEMU plugin or Renode peripheral that forwards its I2C controller
+  and GPIOs over this protocol (the CM5 twin, docs/04), and a Remote Port adapter if QEMU's
+  upstream series lands.
+- UART, SPI and CAN requests (the interface table in docs/21), and interrupts as nets driven by
+  the hub towards the simulator (today it watches nets and drives its own).
+- Several external simulators synchronising with each other only through the hub works by
+  construction (each is an initiator), but is not tested with two processes yet.

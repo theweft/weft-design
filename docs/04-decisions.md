@@ -154,7 +154,9 @@ for several initiators (test benches, embedded-hal drivers, later external simul
 chip models, in weft-parts, without NeXosim: initiators are blocking threads that hand over a
 baton (one runs at a time), same-time events run model events first and then first in, first out,
 and a quantum trades exact order for speed (default 0). The later CM5 twin hub is the same
-scheduler with external initiators synchronised over a socket.
+scheduler with external initiators synchronised over a socket; those exist since 2026-12-05
+(docs/23 §9: a versioned text line protocol over any byte stream, watched nets delivered by
+simulated time, failures stop the run).
 
 ### Pins and nets
 
