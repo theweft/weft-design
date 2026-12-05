@@ -271,5 +271,43 @@ satisfying SYS-006, SYS-007 and the Draft SYS-050, SYS-051):
 - Then (same day): the `SWUpdate` backend and the U-Boot environment adapter (§3.4), tested with
   fake `swupdate`/`fw_printenv`/`fw_setenv` executables and U-Boot's boot-counter logic between
   reboots (AGT-023); free space from `df -Pk`.
-- Not yet: the Yocto VM image and its U-Boot boot script, streaming file I/O in the store, gates,
-  wiring into the `weft-agent` executor process, failed installs as device facts.
+- Then the executor wiring: `weft-agent`'s executor runs the OS component through `OsUpdater`
+  (artifacts staged from the stick by digest, reboot and health check through systemd; health
+  timeout <!--f:agent.health_check_timeout-->5 min<!--/f-->, enforced by the agent itself), resumes before serving and reports "rebooting into
+  the new slot" to the decider (AGT-024). Static RISC-V device binary (`just device-binary`).
+
+### 8.1 VM end to end (2026-12-05)
+
+Order step 2 on `qemuriscv64` (weft-yocto, §4): OpenSBI → U-Boot → `boot.scr` → slot, SWUpdate
+<!--f:ext.swupdate_baseline-->2026.05.2<!--/f--> in one-shot mode, the U-Boot environment in `uboot.env` on the boot partition, weft's
+state on `/data`. All scenarios pass:
+
+| Scenario | Boots | Outcome |
+|---|---|---|
+| good update | 2 | version 2 on slot b, confirmed |
+| update failing its health check | 3 | rejected, U-Boot falls back to slot a, reported as rolled back |
+| image hanging before systemd | 5 | 3 watchdog resets, boot counter exhausted, back on slot a, rolled back |
+| power cuts, seeds 1, 2, 3 (3 cuts each) | 5 each | version 2 on slot b, confirmed |
+
+The cuts landed in early boot, during decide/install on version 1, during the first boot of slot
+b and after the confirmation; none hit the short window between writing and arming, which the
+simulation covers. Each run is a fresh copy of the version 1 disk; the harness kills QEMU (a VM
+crash) for power cuts and as the watchdog.
+
+Found on the way, all fixed:
+
+- `fw_setenv -s` takes `name=value` lines and silently skips anything else: the adapter wrote
+  `name value`, nothing changed, and the device re-armed and rebooted in a loop. The adapter now
+  reads every variable back after writing and fails on a mismatch.
+- wic writes mount points only into the disk image's root filesystem, not into the `.ext4` an
+  update installs: version 2 booted without `/uboot` and `/data`. Every image now writes the
+  shared mounts into its own fstab, and the weft units refuse to start unless `/data` (and for
+  the executor `/uboot`) is a mount point: an empty state on the root filesystem would forget the
+  anti-rollback marks (§3.7).
+- BusyBox in the image has no `timeout`: the health command exited 127 and a good image was rolled
+  back. The deadline is enforced in Rust now.
+- The test stick's mount gave up after 10 s while udev was still slow to label it; the mount now
+  waits without a limit (it never blocks boot).
+
+Not yet: streaming file I/O in the store, gates (step 3), failed installs as device facts,
+SWUpdate key provisioning (§6), hardware (step 4).
