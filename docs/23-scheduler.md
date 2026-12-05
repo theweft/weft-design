@@ -171,7 +171,39 @@ In weft-parts (`weft_parts::sim::Scheduler`, requirements PRT-013 to PRT-016, un
   `ads1x1x` driver runs unchanged as an initiator; a quantum of 1 ms cuts 101 handovers to about
   10; a panic stops the run with the initiator's name; waiting initiators are listed and their
   threads end when the scheduler is dropped.
-- Not yet: a handover benchmark (§7 step 2), SPI. External initiators: §9.
+- Not yet: SPI. Handover benchmark: §8.1. External initiators: §9.
+
+### 8.1 Handover benchmark (2026-12-05)
+
+Order step 2. weft-parts `tests/handover.rs`, run with `just bench`.
+
+| Workload | Handovers per simulated s | Wall µs per handover | Simulated s per wall s |
+|---|---|---|---|
+| Two initiators, only 1 µs delays (the baton alone) | 2,000,000 | 7.4 | 0.07 |
+| `ads1x1x` polling single-shot conversions + a bench toggling LDAC every 1 ms, quantum 0 | 3,121 | 11 | 29 |
+| the same, quantum 10 µs or 100 µs | 3,121 | 10 to 12 | 28 to 31 |
+| the same, quantum 1 ms | 1,204 | 17 | 49 |
+| the same, quantum 10 ms | 188 | 33 | 161 |
+| External initiator over TCP (localhost), a `sync` every 1 µs | 1,000,050 | 42 per request | 0.02 |
+
+- **A handover costs about 7 µs**: two OS thread switches through a mutex and condition
+  variable. A firmware-like workload needs about 3,000 per simulated second and runs about 30
+  times faster than real time; most of the wall time is the models and the driver, not the baton.
+- **A quantum helps only above the transaction time.** An I2C transfer at 100 kHz takes about
+  480 µs, and each one synchronises, so quanta of 10 and 100 µs change nothing; 1 ms halves the
+  handovers, 10 ms cuts them to 6 %. The price is the lateness of §3.4.
+- **An external round trip is about 42 µs** (TCP on localhost plus one handover), so an external
+  simulator should sync per transaction or at the hub's `next` (§9.4), never per instruction.
+- **Found by the benchmark:** with §9.4's same-time yield every `sync` cost two handovers; it now
+  yields only when another initiator or a model is due at that very time (one per sync again).
+- Not done: a faster baton (spinning, or running initiators as stackful coroutines on one
+  thread). At 3,000 handovers per simulated second it is not the bottleneck.
+
+Methodology: release build, the fastest of five runs per row (wall clock, `std::time::Instant`
+around `run_until`); handovers are the scheduler trace's `run` entries; Intel Core i5-8350U
+(4 cores, 8 threads, 1.7 GHz), Linux 7.3, other load on the machine (load average about 5), so
+wall figures vary by about 20 % between runs; the counts are exact and checked by the test. The
+HAT netlist with its ADS1115 at 0.5 V on AIN0 at the default 128 samples per second.
 
 ## 9. External initiators (2026-12-05)
 
