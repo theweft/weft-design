@@ -220,11 +220,38 @@ original times); changes made ahead of time held until due; the same session giv
 over six runs; a backwards time, a wrong protocol version, an unknown net and a disconnect each
 stop the run with the initiator's name.
 
-### 9.3 Not yet
+### 9.3 Renode (2026-12-05)
 
-- A real external simulator: a QEMU plugin or Renode peripheral that forwards its I2C controller
-  and GPIOs over this protocol (the CM5 twin, docs/04), and a Remote Port adapter if QEMU's
-  upstream series lands.
+The first real external simulator, in weft-parts `cosim/renode` (`just cosim`, CI job `cosim`):
+
+- **Peripheral** `WeftHubI2C.cs`, loaded into Renode 1.17.1 at run time: one instance per chip
+  address on the emulated controller (`adc: Weft.WeftHubI2C @ i2c1 0x48`), all sharing one
+  connection. Writes are collected and sent with the following read as one combined transfer
+  (repeated start), or alone at the stop.
+- **Time:** each request carries the CPU's exact virtual time (`cpu.SyncTime()`, then the
+  machine's elapsed virtual time, nanosecond resolution). After the transfer the CPU skips the
+  bus time the hub reports (`SkipTime`), as it would wait polling a real controller; so a busy
+  bit polled in firmware clears after the model's real conversion time.
+- **Firmware** (Rust, STM32F746 as Renode's `stm32f746.repl`): a small driver for the STM32 "v2"
+  I2C controller under the off-the-shelf `eeprom24x` and `ads1x1x` crates, the same drivers the
+  native tests use. It writes and reads back an EEPROM page with a 6 ms delay in between, then
+  takes an ADC single-shot reading by polling the busy bit, and prints the results on USART1.
+- **Result:** EEPROM `aabbccdd` back, ADC 8000 (0.5 V at ±2.048 V) after 17 polls. On the hub
+  clock the read-back starts exactly 6 ms after the write's 650 µs, and the polls span the
+  conversion (about 7.7 ms at 128 samples per second). Three runs give identical sessions apart
+  from the final `bye`, which comes when the test quits Renode in wall-clock time.
+- **Found on the way:** a lazily evaluated request list in the peripheral dropped the register
+  pointer before every read, so the ADC's config read as "busy" forever. The session log the test
+  writes (`target/tmp/weft-cosim/session.log`) showed it at once.
+- **Limits of Renode's I2C interface:** a peripheral cannot refuse a byte, so the hub's NACK does
+  not reach the firmware (logged; reads return 0xff) and the firmware waits out the EEPROM write
+  cycle instead of acknowledge polling; transfer boundaries are what the controller model passes
+  (whole transfers on the STM32 "v2" controller, not on every controller model).
+
+### 9.4 Not yet
+
+- GPIOs between Renode and the nets (ALERT as an interrupt), and QEMU (the CM5 twin, docs/04);
+  a Remote Port adapter if QEMU's upstream series lands.
 - UART, SPI and CAN requests (the interface table in docs/21), and interrupts as nets driven by
   the hub towards the simulator (today it watches nets and drives its own).
 - Several external simulators synchronising with each other only through the hub works by
