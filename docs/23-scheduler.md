@@ -191,7 +191,8 @@ Order step 3: another simulator joins a run as an initiator. Implemented in weft
   plugin, a Renode C# peripheral and a Python script can all speak it, and a session log reads by
   eye. Binary framing can come with a measured need (§7 step 2); the socket round trip, not the
   parsing, will dominate.
-- **Requests:** `sync <t>` (reached `t`, nothing happened), `i2c <t> <bus> <addr> w<hex>|r<n>...`
+- **Requests:** `sync <t>` (reached `t`, nothing happened; the reply names when the board's
+  models next change state on their own, see §9.4), `i2c <t> <bus> <addr> w<hex>|r<n>...`
   (Linux `i2c_msg` list; reply with the end time and the read bytes, or `nack`), `drive`, `net`,
   `watch`, `wait <t> <net> rising|falling|any [timeout]` (the sleeping MCU: resumes at the edge or
   timeout, exactly), `bye <t>`.
@@ -224,7 +225,7 @@ stop the run with the initiator's name.
 
 The first real external simulator, in weft-parts `cosim/renode` (`just cosim`, CI job `cosim`):
 
-- **Peripheral** `WeftHubI2C.cs`, loaded into Renode 1.17.1 at run time: one instance per chip
+- **Peripheral** `WeftHubI2C` (in `WeftHub.cs`), loaded into Renode 1.17.0 at run time: one instance per chip
   address on the emulated controller (`adc: Weft.WeftHubI2C @ i2c1 0x48`), all sharing one
   connection. Writes are collected and sent with the following read as one combined transfer
   (repeated start), or alone at the stop.
@@ -248,11 +249,58 @@ The first real external simulator, in weft-parts `cosim/renode` (`just cosim`, C
   cycle instead of acknowledge polling; transfer boundaries are what the controller model passes
   (whole transfers on the STM32 "v2" controller, not on every controller model).
 
-### 9.4 Not yet
+### 9.4 Pins and interrupts (2026-12-05)
 
-- GPIOs between Renode and the nets (ALERT as an interrupt), and QEMU (the CM5 twin, docs/04);
-  a Remote Port adapter if QEMU's upstream series lands.
-- UART, SPI and CAN requests (the interface table in docs/21), and interrupts as nets driven by
-  the hub towards the simulator (today it watches nets and drives its own).
+The MCU's pins on the board's nets, both ways, in the same Renode test:
+
+- **Peripheral** `WeftHubNet` joins one pin to one net. As an input it watches the net and drives
+  a GPIO line into a port pin (ALERT/RDY to PA0, so the firmware takes it through SYSCFG, EXTI and
+  the NVIC); as an output (push-pull or open drain) it turns the port's line into `drive`
+  requests (PB0 to EEPROM_WP).
+- **Edges at their own time.** Events only travel with replies, and a firmware asleep in WFI
+  sends nothing. So with input nets the peripheral keeps a Renode timer that syncs with the hub,
+  and the hub's `sync` reply names `next`, when the board's models next change state on their
+  own (an ADC conversion ending). The timer fires at `next`, so a model's edge reaches the pin at
+  its exact time, and at least every `syncPeriod` (100 µs by default) for edges other
+  initiators make, which can be late by up to that period (the lookahead of §3.4). `watch` now
+  answers with the net's full name and its level.
+- **Firmware:** with WP driven high the EEPROM acknowledges a page write and keeps its data;
+  then the ADC's ALERT/RDY serves as conversion-ready, and the firmware sleeps in WFI between
+  reads of A1 until the pin falls.
+- **Result:** WP protects (`aabbccdd` kept); ADC 16000 (1.0 V) after two interrupts. On the hub
+  clock both ALERT falls are conversion ends, and the firmware's next bus use is at the same
+  nanosecond: Renode charges no virtual time for the interrupt entry and the few instructions
+  before the access. The sessions of three runs are byte-identical up to the end of the
+  firmware; only the number of idle syncs before the test quits Renode differs.
+- **Found on the way**, each by reading the session log:
+  - `ads1x1x` 0.3.0 `use_alert_rdy_pin_as_ready` turns the comparator queue on only when it is
+    on already, so from power-up ALERT/RDY stays high-impedance (upstream issue #36, fix in
+    PR #37, open). The model kept the pin floating as the datasheet says, and the firmware slept
+    forever. Workaround: set the queue first.
+  - The same driver writes its cached config, start bit included, on every setting change, so
+    configuring the pin starts a conversion. The interrupt then marks that conversion's end, not
+    the one the firmware asked for. Firmware has to read, and sleep again while the driver
+    blocks.
+  - Renode's `stm32f746.repl` connects timer inputs to port pins at its end, and a later
+    connection of a pin replaces the earlier one: PA0 to PA3, PA5 to PA11, PA15 and most of
+    port B lose their SYSCFG and EXTI route, so no edge on them interrupts. The test's platform
+    restores PA0's route next to its timers.
+  - Renode's reset at start clears the port's lines behind a GPIO set while the platform is built;
+    the first change then is no edge. The peripheral sets the starting level once the machine
+    runs, and again after every reset.
+  - Calling `cpu.SyncTime()` from inside the timer's handler stalls the emulation; the timer's
+    own firing time is exact anyway.
+  - Renode does not dispose peripherals registered at `none`, so the session now ends (`bye`)
+    when the machine is disposed.
+- **Limit:** a GPIO line carries a level, not the pin's mode, so an output net follows the pin
+  from reset, while the MCU still has it as an input (WP is driven low at 0, which its pull-down
+  does anyway).
+
+### 9.5 Not yet
+
+- QEMU (the CM5 twin, docs/04); a Remote Port adapter if QEMU's upstream series lands.
+- UART, SPI and CAN requests (the interface table in docs/21).
+- A `next` hint that covers other initiators too (their next request time), so their edges are
+  exact as well, not just within `syncPeriod`.
 - Several external simulators synchronising with each other only through the hub works by
   construction (each is an initiator), but is not tested with two processes yet.
