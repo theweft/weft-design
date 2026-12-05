@@ -220,7 +220,11 @@ In weft-parts (requirements PRT-011, PRT-012), used by weft-boardchecker:
   pins on nets (ADS1115 ALERT/RDY, MCP4728 LDAC and RDY/BSY, 24C32 WP), timed edges, findings for
   floating inputs, contention and shorts against a rail. Nets settle after transfers, at model
   events and on external drives; an edge inside a transfer is recorded at its end.
-- Not yet: reset and power-up strap sampling, the testbench file, SPI chips, multi-board systems,
+- **SPI (2026-12-05, PRT-018):** an `SpiBus` per SCK net, chips selected by their chip-select
+  net, 8 SCK periods per byte (1 MHz by default), mode and bit order not modelled; the 25AA02E48
+  EEPROM model (25-series command set) checked against the `eeprom25aa02e48` driver crate, from a
+  netlist, through the scheduler and from Renode (docs/23 §9.5).
+- Not yet: reset and power-up strap sampling, the testbench file, multi-board systems,
   Linux GPIOs (weft-sim, via gpio-sim) and IPC-2581 boards in the simulation.
 
 ## Open questions

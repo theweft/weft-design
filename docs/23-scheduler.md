@@ -171,7 +171,8 @@ In weft-parts (`weft_parts::sim::Scheduler`, requirements PRT-013 to PRT-016, un
   `ads1x1x` driver runs unchanged as an initiator; a quantum of 1 ms cuts 101 handovers to about
   10; a panic stops the run with the initiator's name; waiting initiators are listed and their
   threads end when the scheduler is dropped.
-- Not yet: SPI. Handover benchmark: §8.1. External initiators: §9.
+- SPI (2026-12-05): `Cx::spi_transfer` and `Cx::spi` (embedded-hal `SpiDevice`), see docs/21
+  §10. Handover benchmark: §8.1. External initiators: §9.
 
 ### 8.1 Handover benchmark (2026-12-05)
 
@@ -225,7 +226,9 @@ Order step 3: another simulator joins a run as an initiator. Implemented in weft
   parsing, will dominate.
 - **Requests:** `sync <t>` (reached `t`, nothing happened; the reply names the earliest time
   anything else can change a net, see §9.4), `i2c <t> <bus> <addr> w<hex>|r<n>...`
-  (Linux `i2c_msg` list; reply with the end time and the read bytes, or `nack`), `drive`, `net`,
+  (Linux `i2c_msg` list; reply with the end time and the read bytes, or `nack`),
+  `spi <t> <bus> <cs> w<hex>|r<n>|x<hex>|d<ns>... [+]` (a trailing `+` keeps the chip selected,
+  so a transaction can come one byte per request, §9.5), `drive`, `net`,
   `watch`, `wait <t> <net> rising|falling|any [timeout]` (the sleeping MCU: resumes at the edge or
   timeout, exactly), `bye <t>`.
 - **Lookahead is the external simulator's.** It decides how far it runs between requests; with
@@ -335,7 +338,21 @@ The MCU's pins on the board's nets, both ways, in the same Renode test:
   from reset, while the MCU still has it as an input (WP is driven low at 0, which its pull-down
   does anyway).
 
-### 9.5 Not yet
+### 9.5 SPI from Renode (2026-12-05)
+
+- **Peripheral** `WeftHubSPI` on Renode's STM32 SPI controller, selecting the chip on one net.
+  Renode's STM32 SPI model hands over one byte at a time and never ends a frame, so the peripheral
+  takes the chip select from the firmware's GPIO pin (PA4): each byte is one `spi ... x<byte> +`
+  request, and the pin's rise releases the chip on the hub. The CPU skips each byte's 8 µs.
+- **Firmware:** a small polled driver for the STM32 SPI controller as embedded-hal `SpiDevice`,
+  under the `eeprom25aa02e48` crate: the EUI-48, a page write, the write cycle as a 6 ms delay,
+  the read-back. The board is the HAT with a 25AA02E48 added (`tests/fixtures/hat_spi.net`).
+- **Result:** EUI-48 `0004a3123456` and the page back; the model holds the page and counted one
+  write cycle; 25 requests (21 bytes and 4 releases), bytes 8 µs apart on the hub clock. A round
+  trip per byte costs about 42 µs of wall time (§8.1), fine for configuration traffic, slow for a
+  flash image.
+
+### 9.6 Not yet
 
 - QEMU (the CM5 twin, docs/04); a Remote Port adapter if QEMU's upstream series lands.
 - UART, SPI and CAN requests (the interface table in docs/21).
