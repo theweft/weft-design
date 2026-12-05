@@ -226,7 +226,9 @@ Order step 3: another simulator joins a run as an initiator. Implemented in weft
   parsing, will dominate.
 - **Requests:** `sync <t>` (reached `t`, nothing happened; the reply names the earliest time
   anything else can change a net, see §9.4), `i2c <t> <bus> <addr> w<hex>|r<n>...`
-  (Linux `i2c_msg` list; reply with the end time and the read bytes, or `nack`),
+  (Linux `i2c_msg` list; reply with the end time and the read bytes, or `nack`; a trailing `+`
+  leaves the transfer open and an uppercase `W`/`R` continues the open message, for controllers
+  that hand over one byte at a time, §9.6),
   `spi <t> <bus> <cs> w<hex>|r<n>|x<hex>|d<ns>... [+]` (a trailing `+` keeps the chip selected,
   so a transaction can come one byte per request, §9.5), `drive`, `net`,
   `watch`, `wait <t> <net> rising|falling|any [timeout]` (the sleeping MCU: resumes at the edge or
@@ -352,9 +354,44 @@ The MCU's pins on the board's nets, both ways, in the same Renode test:
   trip per byte costs about 42 µs of wall time (§8.1), fine for configuration traffic, slow for a
   flash image.
 
-### 9.6 Not yet
+### 9.6 The CM5 twin's first step: Linux in QEMU (2026-12-06)
 
-- QEMU (the CM5 twin, docs/04); a Remote Port adapter if QEMU's upstream series lands.
+The direction of docs/04 (QEMU on TCG with `-icount`, low-speed controllers forwarded to the hub)
+on the closest machine QEMU has: `raspi4b`, the BCM2711 of the CM4. No QEMU models the CM5's
+BCM2712 (the out-of-tree `raspi5b` in [09-prior-art.md](09-prior-art.md) is the next candidate),
+and the CM5's I2C sits in RP1, which nobody models yet. weft-parts `cosim/qemu`, `just twin` in
+`nix develop .#twin`:
+
+- **QEMU device** `weft-hub-i2c` (`cosim/qemu/weft_hub_i2c.c`, added to QEMU 11.1.2 by the flake,
+  aarch64 system emulation only): an I2C target per chip address on the BSC1 controller (the
+  40-pin header's bus), all sharing one connection. QEMU's I2C target interface hands over one
+  event at a time (start, byte, stop), so each is one request on an open transfer; the hub's I2C
+  got open transfers for it (`+`, `W`/`R`), which also lets byte-wise Renode controllers forward
+  NACKs later.
+- **Deterministic:** the device sends QEMU's virtual clock and blocks the vCPU until the hub
+  answers; with `-icount shift=0,sleep=off` virtual time is the instruction count, and an idle
+  guest jumps to its next timer. Asynchronous transports (vhost-user, virtio-serial) were
+  rejected: the guest idles while waiting and its clock jumps by a wall-clock-dependent amount.
+  Three runs give byte-identical sessions (202 lines, nanosecond times); only the `bye` differs,
+  sent when the test quits QEMU.
+- **Guest:** the stock NixOS aarch64 kernel (6.18) with its `i2c-bcm2835`, `at24` and
+  `ti-ads1015` modules, the CM4 IO board device tree with I2C1 enabled and the blocks QEMU's
+  raspi4b lacks disabled (display pipeline, HDMI with its DDC buses and the always-on interrupt
+  controller, V3D, XHCI: probing them aborts the kernel), and a small static Rust `/init` that
+  declares the chips through `new_device`, writes and reads back an EEPROM page through the at24
+  sysfs file and reads the ADC through IIO.
+- **Result:** EEPROM `aabbccdd`, ADC 8000; boot to result in about 11 s of wall time (1.6 s of
+  guest time). The at24 driver polls the write cycle: the hub NACKed its address 4 times until
+  the 5 ms after the write's stop, which Renode's I2C interface could not show (§9.3).
+- **Limits:** QEMU's controllers finish a transfer at once, so the bus time exists only on the
+  hub's clock (the next request starts no earlier than the last transfer's end); QEMU's BCM2835
+  I2C model ends every message with a stop (no repeated start); no SPI or GPIO forwarding yet; no
+  CI job, because CI would build QEMU (about 25 minutes) on every run.
+
+### 9.7 Not yet
+
+- The CM5's own SoC (BCM2712 via the out-of-tree `raspi5b` machine) and RP1; SPI and GPIOs from
+  QEMU; a Remote Port adapter if QEMU's upstream series lands.
 - UART, SPI and CAN requests (the interface table in docs/21).
 - Several external simulators synchronising with each other only through the hub works by
   construction (each is an initiator), but is not tested with two processes yet.

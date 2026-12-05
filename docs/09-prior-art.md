@@ -121,7 +121,7 @@ models and `weft-boardchecker`. See the hardware test row in [04-decisions.md](0
 
 | Project | Decision | Reason |
 |---|---|---|
-| QEMU (virt machine) | Adopted (weft-sim; virt for arm64 guests, pc for x86-64) | Best-maintained machine, same arm64 architecture as the Pi; runs the real drivers against simulated chips. The raspi4b machine is rejected: no usable I2C/SPI controllers, adding them means C inside QEMU |
+| QEMU (virt machine) | Adopted (weft-sim; virt for arm64 guests, pc for x86-64) | Best-maintained machine, same arm64 architecture as the Pi; runs the real drivers against simulated chips. For weft-sim the raspi4b machine is rejected (TCG only, no KVM). Since 2026-12-06 raspi4b is the CM5 twin's stand-in: QEMU 11.1's BCM2835 I2C controller works with Linux's i2c-bcm2835 driver, and a small QEMU device (C, added by the flake) forwards it to the hub (docs/23 §9.6). Its display, HDMI and V3D blocks are not emulated and must be disabled in the device tree |
 | Firecracker, libkrun (microVMs) | Rejected | Tiny and fast because they drop almost all devices: no virtio-i2c/spi/gpio, no generic vhost-user devices, KVM only (no arm64 guest on x86 CI runners) |
 | Cloud Hypervisor, crosvm | Rejected (for now) | rust-vmm based with some vhost-user device types, but no I2C/GPIO support known; the weft backend is a plain vhost-user daemon, so it can move if they add generic vhost-user devices |
 | QEMU microvm machine | Rejected | x86 only. Small footprint comes from the guest instead: QEMU virt with only the needed devices, direct kernel boot, minimal kernel config and a busybox initramfs, about 128 MB RAM |
