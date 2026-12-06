@@ -423,6 +423,17 @@ An update shall take effect (reboot, slot switch, restart) only when its signed 
 DOCS: docs/08 (activation gates), docs/24 §3.5
 STANDARDS: UNECE R156 (safe state and user information before an update is executed)
 
+[REQUIREMENT]
+UID: SYS-052
+STATUS: Active
+VERIFICATION: Test
+TITLE: Apps get only what is granted
+STATEMENT: >>>
+An app shall run sandboxed by default and receive more (devices, capabilities, network, shared storage) only through permission grants signed in its deployment and covered by the deployer's rights; a grant the device cannot enforce shall stop the app from starting.
+<<<
+DOCS: docs/08
+STANDARDS: IEC 62443-4-2 CR 2.1 (least privilege); CRA Annex I Part I 2(d)
+
 [[/SECTION]]
 
 [[SECTION]]

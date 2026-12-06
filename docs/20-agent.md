@@ -138,9 +138,20 @@ The `weft-agent` binary runs without weft networking:
 - tested end to end in a NixOS VM with the shipped units, USB sticks and a real power cut (weft-agent `tests/vm/l1.nix`).
 - **Hook contract:** hooks run with `/bin/sh -c`, get document values only as environment variables, run at least once, and must exit successfully only once their effect is durable.
 
+### Network sync, the third process (2026-12-06)
+
+`weft-agent sync` is the transport process of §1, the first L3 step:
+
+- **Zenoh** (crate `weft-zenoh`, zenoh 1.10, TCP or TLS links, peer, client or router mode) carries the existing sync protocol (`weft-sync`, docs/15 §3.2): pushes, summaries and pulls on `weft/{tenant}/sync/all` and `weft/{tenant}/sync/to/{node}`.
+- **Files, not a socket, between sync and decider.** Received documents go to a network inbox (`/var/lib/weft/net-inbox`, one file per digest, written atomically) that the decider scans like a USB stick (`--inbox`, now repeatable). The sync process learns from `report.json` (new field `shareable`) which documents verified, and only those are advertised, served and forwarded; quarantined ones are dropped. It reads the decider's document store but cannot write it. So the sync process holds no keys, parses no documents and decides nothing; a document a node's verifier rejects never spreads from it (AGT-031).
+- **Sandbox** (`dist/systemd/weft-sync.service`): user `weft`, network allowed, read-only system and decider state, writable only the network inbox.
+- **Tested:** two `SyncProcess`es over real Zenoh in `cargo test`; two NixOS VMs (`tests/vm/sync.nix`): a device without a stick converges from a gateway in about 6 s, stays on the old version while its link is down, catches up within 10 s once it is back, and never receives the forged document the gateway's decider rejected.
+- **Not yet:** peer authentication (T5, mutual TLS), the sync process publishing reported state (`state/reported`), MQTT through Zenoh's bridge, artifacts over the network (still from directories).
+- **Dependencies:** Zenoh brings five RustSec advisories (one vulnerability in LZ4 decompression, unreachable because weft-zenoh turns compression off; four unmaintained crates) and three licences beyond the allow list (MPL-2.0 `option-ext`, Apache-2.0 WITH LLVM-exception, CDLA-Permissive-2.0 `webpki-roots`), accepted per crate with reasons in weft-agent `deny.toml`. Its config parser needs a C cross compiler (`psm`), so the static device binary is built without `sync` until the Yocto recipe provides one.
+
 ## 6. Open points
 
-- G10: the IPC between processes and to plugins.
+- G10: the IPC to plugins (decider ↔ executor and sync ↔ decider are settled: §1, §5).
 - G1: onboarding and key enrollment.
 - How the executor packages its backends (§4): proposed in docs/24 §3.1.
 - Health check definition per profile, and how long to wait before confirming: first proposal in docs/24 §3.6.

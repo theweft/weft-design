@@ -418,3 +418,16 @@ contract, U-Boot with the boot counter and its environment in `uboot.env`, the F
 CA in the root filesystem, and the bundle's CMS signature and target partitions
 (`mmcblk0p3`/`p4`). Not yet run on the board: flashing the SD card, the scenarios and the power
 cuts need someone at the bench.
+
+### 8.4 Streaming into SWUpdate, removal and grants end to end (2026-12-06)
+
+- **Streaming tested.** With `--swupdate-stream` the executor pipes the verified bundle into
+  `swupdate -i /dev/stdin` (the copy runs alongside SWUpdate; a SWUpdate that stops early reports
+  its own error). The test image turns it on, so all eight VM scenarios of §8.1 and §8.3 ran
+  through the pipe and passed: one-shot mode reads standard input as §3.4 expected. What is left
+  for installs without a staged copy is the chunk manifest and the data path from the transport
+  (§3.4).
+- **Removal and grants through the hooks**, in weft-agent's NixOS VM test (`tests/vm/l1.nix`):
+  an update deployed with grants reaches the install hook with `WEFT_GRANTS`, and an absent
+  deployment runs the remove hook exactly once.
+- **Apps** (Podman, docs/08) and **network sync** (Zenoh, docs/20 §5) followed the same day.

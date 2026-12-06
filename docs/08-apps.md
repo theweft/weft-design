@@ -42,7 +42,8 @@ config: { schema: config.schema.json, mount: /config }
 
 ## Runtimes and formats: developers choose
 
-Workload plugins behind one seam: **Podman/Quadlet** (default), Docker, Eclipse Ankaios, k3s/Helm,
+**First plugin implemented (2026-12-06):** Podman/Quadlet in the executor (`weft_executor::podman`,
+AGT-029; see "Podman plugin" below). Workload plugins behind one seam: **Podman/Quadlet** (default), Docker, Eclipse Ankaios, k3s/Helm,
 systemd units / native binaries, WebAssembly. The weft manifest stays small (it is the privileged
 executor's input); **importers outside the trusted path** translate Docker Compose and Margo
 packages. A Compose feature without a weft equivalent maps to tier 2/3 grants instead of being
@@ -132,6 +133,30 @@ It then copies the signed grants into the `Install` instruction.
 - **Optional: dynamic apps** on MCUs with roughly ≥ 256 KB RAM: WebAssembly (WAMR, LF Edge Ocre;
   sandboxed without an MMU, permissions as host functions) or Zephyr LLEXT (native, trusted code only).
 - Same deployment documents and the same `weft-verifier` (no_std) on the MCU or on a gateway.
+
+## Podman plugin (implemented 2026-12-06)
+
+The executor runs component `app/<name>` (prefix configurable) as systemd service
+`weft-<name>.service` from a Quadlet unit it writes. The artifact is an image archive
+(`podman save`), staged and digest-checked like an OS image, loaded and tagged
+`localhost/weft/<name>:<digest>`; containers never pull.
+
+- **Tier 0, always:** read-only root (tmpfs on `/tmp`, `/run`), no new privileges, all capabilities
+  dropped, `Network=none`.
+- **Grants it implements:** `tier:0`–`tier:2` (the ceiling), `vol:<name>` (tier 1, a named volume
+  at `/vol/<name>` that apps can share), `raw:device=/dev/…`, `raw:cap=<NAME>`,
+  `raw:network=host` (tier 2). Any other grant (`hw:`, `net:`, `pub:`, `secret:`, `tier:3`,
+  patterns) fails the install for good and nothing starts; values cannot inject unit lines.
+- **Activation:** the signed gate (§ Activation gates) before the restart; then the service must
+  stay active for a configured time (default 10 s), else the previous unit comes back (a first
+  install is stopped and removed) and the install fails for good, held by the decider.
+- **Remove:** stop, delete the unit and the app's images.
+- **Tested:** unit tests with fake `podman`/`systemctl`; NixOS VM (`weft-agent tests/vm/apps.nix`)
+  with real Podman: sandbox checked inside the container, a volume grant, a reboot, a crashing
+  version rolled back and held, an unsupported grant refused, removal.
+- **Not yet:** app configuration mounted into the container (it is written to
+  `/etc/weft/config/app/<name>.json`), hardware profiles (`hw:`), conduits (`net:`), rootless
+  user namespaces, the app manifest (one image per app for now), multi-service apps.
 
 ## Lifecycle
 
