@@ -96,8 +96,17 @@ The verifier does **not** know what grants mean. Its only job: every grant in a 
 is covered by the signer's *grantable patterns*, and delegations intersect those patterns (narrowing).
 It then copies the signed grants into the `Install` instruction.
 
-- One pattern syntax for everything: segments separated by `/` or `.`, `*` = one segment,
-  `**` = everything below (the same matcher as component patterns).
+- One pattern syntax for everything, the component patterns' (implemented 2026-12-06,
+  weft-verifier VER-030): `*` (everything), a prefix ending in `/`, `:` or `.` followed by `*`
+  (everything below it: `hw:*`, `pub:tel/pump/*`, `hw:led.*`), or an exact string. A grant may
+  itself be a pattern (`pub:tel/pump/*`) and must be covered by a grantable pattern. Deferred:
+  `*` for exactly one segment and `**`, which this draft proposed; nothing needs them yet.
+- Format: a deployment's `grants` (1 to <!--f:verifier.max_grants-->64<!--/f--> distinct strings of at most
+  <!--f:verifier.max_grant_len-->256<!--/f--> bytes); a
+  delegation's rights carry `grantable` patterns (none: the key grants nothing; trust anchors
+  grant anything). Delegations intersect them like component patterns; an intersection that
+  leaves none keeps the key's other rights. The verifier copies the grants into `Install`; the
+  executor hands them to the install hook as `WEFT_GRANTS` (JSON) until a workload plugin exists.
 - Prefixes are a **naming convention** for people and plugins, not types the verifier interprets:
 
   | Prefix | Meaning | Defined by | Enforced by |
@@ -153,8 +162,12 @@ regulation (UNECE R156: safe state, consent), cost and power (night tariffs, cha
 
 ## Gaps in weft-verifier
 
-1. Removal ("absent" deployments).
-2. Permission grants (opaque strings) in deployment documents, covered by the deployer's grantable
-   patterns (intersected along delegations).
+1. ~~Removal ("absent" deployments).~~ Done 2026-12-06 (VER-031): a deployment carries
+   `absent: true` instead of an artifact (exactly one of the two, no grants); it competes with
+   artifacts by the same precedence, versions and conflict rules, and when it wins and the
+   component is installed the verifier emits `Remove` (the executor's remove hook; the OS
+   component refuses for good).
+2. ~~Permission grants (opaque strings) in deployment documents, covered by the deployer's grantable
+   patterns (intersected along delegations).~~ Done 2026-12-06 (VER-030), see above.
 3. ~~Failed installs reported in device facts, so the verifier stops retrying.~~ Solved in the
    decider instead (2026-12-06, docs/24 §3.8): not retrying is not an authorization question.

@@ -179,6 +179,8 @@ Key values, decisions and assumptions of weft. The source of truth is [facts.tom
 |---|---|---|---|---|
 | `verifier.max_chain_depth` | 8 | decision | decided | Maximum delegation chain length |
 | `verifier.max_rights_per_key` | 8 | decision | decided | Maximum rights sets per key (bounds work per step) |
+| `verifier.max_grants` | 64 | decision | decided | Maximum permission grants per deployment (VER-030) |
+| `verifier.max_grant_len` | 256 | decision | decided | Maximum length of one grant in bytes (VER-030) |
 | `verifier.format_version` | 1 | decision | decided | Document format version |
 | `verifier.cbor.max_len` | 64 KiB | decision | decided | Default maximum input size per document |
 | `verifier.cbor.max_depth` | 16 | decision | decided | Default maximum CBOR nesting depth |

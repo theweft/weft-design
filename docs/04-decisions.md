@@ -285,4 +285,6 @@ After L1:
 - L2: SWUpdate, bootc and Podman backends; activation gates. Step 1 proposed 2026-12-04 in [24-l2-os-updates.md](24-l2-os-updates.md): artifact store, persisted install state machine, SWUpdate as a one-shot process with its own signature check as well, first gates (time window, systemd inhibitor locks), health check then confirm or reject, bootloader watchdog and boot counter as the last line, failed installs as device facts.
 - L3: Zenoh and MQTT transport adapters (the Mosquitto ↔ Zenoh ↔ broker prototype); Shadow for scale tests.
 - Deep evaluations: thin-edge.io, SWUpdate, Flight Control, Mender, Eclipse Kanto/Ankaios, hawkBit, Margo.
+- Verifier assurance backlog (07-minimal-tcb.md §1b): no-panic link check as a CI ratchet, Kani
+  proofs for the CBOR decoder and the pattern algebra, fuzzing in CI.
 - Hygiene: OpenSSF Scorecard and Best Practices badge, SBOM and provenance in CI, actions pinned to commit SHAs; foundation hosting (Eclipse ORC working group for CRA).

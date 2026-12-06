@@ -99,6 +99,27 @@ build. Tests, fuzzing and Kani run on the host with `std`.
 
 Tools: Kani (bounded model checking), proptest, cargo-fuzz on K1/K2, Miri.
 
+Status and backlog (2026-12-06):
+
+- **Fuzzing in place**: weft-verifier `fuzz/` (cargo-fuzz): `cbor` (no panic, decode accepts only
+  canonical bytes), `doc`, and `step` on documents the harness signs itself, checking no panic,
+  determinism and order independence. `just fuzz <target> [seconds]`; not in CI yet.
+- **Lints do not prove totality.** A link-time check (LTO build whose panic handler references an
+  undefined symbol, then each remaining panic call traced to its source) found: in `cbor::decode`
+  only std's stable sort (canonical key order; panics only for a non-total order) and Vec capacity
+  overflow; in all of `step()` about 100 sites, nearly all inside std (`BTreeMap`, sort,
+  `from_sorted_iter`), one bounds check in ed25519-dalek's `verify_strict`, and one in our own
+  code that `indexing_slicing` does not flag: `Vec::remove` in `resolve.rs`. All are believed
+  unreachable; none is proven.
+- **Backlog, not scheduled**:
+  1. Make the link check a CI ratchet (`just no-panic`): a reviewed list of std and dependency
+     sites, fail on any new one; fix our own (the `Vec::remove`).
+  2. Kani harnesses: `cbor::decode` never panics for every input up to a bound (start at 16
+     bytes, raise while CI time allows; function contracts if the bound is too thin), and the
+     pattern algebra behind narrowing (`covers` transitive, an intersection covered by both
+     sides).
+  3. Fuzzing in CI (short runs per push, longer scheduled runs).
+
 ### Budget
 
 Target ≤ ~5,000 lines of own code; same crate builds for Linux and MCUs (`no_std` + `alloc`).

@@ -131,6 +131,18 @@ own signed `sw-description` (`CONFIG_SIGNED_IMAGES`) with a key built into the i
 weft key alone cannot install an image the vendor did not sign, and vice versa. Development images
 may turn SWUpdate's check off; production profiles require it.
 
+**Provisioning and rotation** (decided 2026-12-06, closes §6). The image build installs SWUpdate's
+verification material read-only in the root filesystem; weft never distributes or changes it.
+Routing it through weft delegations or configuration was rejected: then a compromised weft
+deployer key could replace the very check that is meant to be independent of weft. It is a CMS
+**CA certificate**, not a bare public key: the build pipeline signs bundles with short-lived
+signing certificates under the CA and rotates them freely; a new CA arrives inside an image that
+the old chain signed, and the device verifies the next bundle with whatever CA its running slot
+carries. The CA's private key stays offline. The executor refuses OS updates without the
+certificate (`--swupdate-key`) unless it is started explicitly with `--swupdate-unsigned` for
+development (AGT-027); the test image builds SWUpdate with only CMS enabled
+(`CONFIG_SIGALG_CMS`, RSA off) and a test PKI (weft-yocto `scripts/make-test-pki`).
+
 **Flags and the U-Boot contract** (implemented 2026-12-04, weft-agent `weft-executor::swupdate`).
 `-m` (`--no-state-marker`) keeps SWUpdate from setting the update state; weft arms the slot itself.
 The install marker (`-M` would turn it off) stays on. **A weft image's `sw-description` must not
@@ -243,7 +255,7 @@ System (weft-design `requirements/system.sdoc`, Draft since 2026-12-04):
 - **SYS-050 Updates fall back on their own:** an operating system update that does not pass its
   health check, or does not boot, shall leave the device running the previous version without
   outside help.
-- **SYS-051 Activation is gated:** an update shall take effect (reboot, slot switch, restart) only
+- **SYS-051 Activation is gated** (Active since 2026-12-06, §8.3): an update shall take effect (reboot, slot switch, restart) only
   when its signed activation policy allows it.
 
 weft-agent (component): artifact store with double digest check; persisted install state machine;
@@ -254,7 +266,8 @@ installs as device facts.
 
 - The exact SWUpdate configuration for the update state on each bootloader (check in the VM image
   first): whether SWUpdate or the bootloader script sets `testing` on the first boot.
-- Who provisions SWUpdate's public key and how it is rotated (image build vs. weft delegation).
+- ~~Who provisions SWUpdate's public key and how it is rotated~~: the image build, as a CA
+  certificate (§3.4, decided 2026-12-06).
 - Whether the health check should report to the transport (a "boot OK" message) before confirming.
 - Delta updates (SWUpdate delta, zchunk) and link-aware transfers (12-case-study.md) are later.
 
@@ -263,9 +276,10 @@ installs as device facts.
 1. Artifact store and state machine with a fake backend, in the turmoil simulation.
 2. SWUpdate backend and bootloader adapters; Yocto VM image with A/B; end-to-end test with real
    crashes.
-3. ~~Gates (time window, inhibitor locks) and failed installs not retried~~ done 2026-12-06 (§8.2);
-   the VM scenarios follow.
-4. PolarFire Disco Kit on real hardware.
+3. ~~Gates (time window, inhibitor locks) and failed installs not retried~~ done 2026-12-06 (§8.2,
+   VM scenarios §8.3).
+4. PolarFire Disco Kit on real hardware: image and harness ready (§8.3); the runs need the board
+   on the bench.
 
 ## 8. Implemented (2026-12-04)
 
@@ -355,5 +369,52 @@ Order step 3, across the three repositories:
   reboot) and a refused install reported as permanent, and the decider holding a failed install
   across a restart until a newer deployment arrives.
 
-Not yet: the VM scenarios (a closed window, a held inhibitor lock, a rolled-back update not
-retried), so SYS-051 stays Draft until they pass.
+The VM scenarios followed the same day (§8.3).
+
+### 8.3 Gate scenarios, removal, grants, streaming, Disco Kit preparation (2026-12-06)
+
+**VM scenarios** (weft-yocto `tests/e2e.py`, same image and harness as §8.1). The signed
+deployment carries the policy; the harness watches the device's report on the console:
+
+| Scenario | Boots | Outcome |
+|---|---|---|
+| good update | 2 | version 2 on slot b, confirmed |
+| closed window (opens 4 min after the stick is read) | 2 | reported "outside the window" and never armed while waiting; slot b only after the window opened, then confirmed |
+| inhibitor lock (a test batch service holds a shutdown lock for 4 min) | 2 | reported "inhibited by weft test batch"; never armed while waiting; then updated and confirmed |
+| update failing its health check, kept on the stick | 3 | rolled back, then held: not installed again for 90 s of watching |
+| bundle signed under a foreign CA | 1 | SWUpdate refused it, failed for good, held; slot b never booted |
+| regressions: failing health check, hanging image, 3 power cuts | 3, 5, 5 | as in §8.1 (rolled back; 3 watchdog resets then rolled back; confirmed on slot b) |
+
+SYS-051 is Active.
+
+**SWUpdate signatures in the test image.** SWUpdate is built with CMS only; the image carries a
+test CA at `/etc/swupdate/ca.pem` and the executor requires it (§3.4, AGT-027). Found on the way:
+SWUpdate checks the signer certificate's purpose and defaults to S/MIME (`emailProtection`); a
+code-signing certificate fails with "unsuitable certificate purpose", the install failed for good
+and the decider held it (correctly). The image sets `cert-purpose = "codeSigning"` in
+`/etc/swupdate.cfg`; build pipelines must issue signing certificates with the purpose they set.
+
+**weft-verifier 0.0.4** closes the two remaining gaps of 08-apps.md: permission grants (VER-030,
+opaque strings covered by the signer's `grantable` patterns, intersected along delegations,
+handed to install hooks as `WEFT_GRANTS`) and removal (VER-031, `absent: true` deployments give
+`Remove`; the executor runs a remove hook, the OS component refuses for good). weft-cli 0.0.2
+signs both (`weft deploy --grant`, `--absent`, `weft delegate --grantable`; CLI-007).
+
+**Streaming artifact I/O.** The store hashes and writes artifacts in 64 KiB pieces
+(`ArtifactStore::put_from`, `verify`); staging from the stick streams the file instead of reading
+it into memory, and the double digest check (on the way in, before use) stays. A device needs RAM
+for neither copy; it still needs disk for one staged image (streaming into SWUpdate stays as
+described in §3.4).
+
+**PolarFire Disco Kit (order step 4), prepared, not yet run.** weft-yocto `kas/mpfs-disco-kit.yml`
+adds Microchip's BSP layer (meta-mchp, pinned by commit): the same A/B layout and U-Boot contract,
+the kernel as a FIT image in each slot, the U-Boot environment in `uboot.env` on the boot
+partition, U-Boot with the boot counter. `scripts/make-sd-image` adds a `weft-inbox` partition so
+one SD card is both disk and stick; `tests/hw.py` reads the board's serial console and runs the
+same scenarios, asking the person at the bench to pull the USB-C cable for power cuts (a real
+power loss). The image builds (Microchip's kernel 6.18, U-Boot 2026.07) and was checked
+offline: the SD card layout (boot, HSS payload, root A, root B, data), `boot.scr` with the A/B
+contract, U-Boot with the boot counter and its environment in `uboot.env`, the FIT image and the
+CA in the root filesystem, and the bundle's CMS signature and target partitions
+(`mmcblk0p3`/`p4`). Not yet run on the board: flashing the SD card, the scenarios and the power
+cuts need someone at the bench.

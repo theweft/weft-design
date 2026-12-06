@@ -238,6 +238,22 @@ note = "Maximum rights sets per key (bounds work per step)"
 code = [{ repo = "weft-verifier", file = "src/verifier.rs", pattern = "pub const MAX_RIGHTS_PER_KEY: usize = {value};" }]
 
 [[fact]]
+id = "verifier.max_grants"
+value = 64
+kind = "decision"
+status = "decided"
+note = "Maximum permission grants per deployment (VER-030)"
+code = [{ repo = "weft-verifier", file = "src/doc.rs", pattern = "pub const MAX_GRANTS: usize = {value};" }]
+
+[[fact]]
+id = "verifier.max_grant_len"
+value = 256
+kind = "decision"
+status = "decided"
+note = "Maximum length of one grant in bytes (VER-030)"
+code = [{ repo = "weft-verifier", file = "src/doc.rs", pattern = "pub const MAX_GRANT: usize = {value};" }]
+
+[[fact]]
 id = "verifier.format_version"
 value = 1
 kind = "decision"
