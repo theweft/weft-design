@@ -431,12 +431,14 @@ RP1, against the hub's chip models. weft-parts `cosim/qemu`, `just twin` in `nix
   with the hub: WP low before the write and high after, LDAC high, low, high, and each ALERT edge
   followed by the handler's I2C read of the conversion register: 7.9, 7.9 and 11.6 µs (guest time,
   instructions at 1 ns each).
-- **Found a kernel bug:** since "eeprom: at25: convert to spi-mem API" (Linux 6.17, still so in
+- **Met a kernel bug:** since "eeprom: at25: convert to spi-mem API" (Linux 6.17, still so in
   mainline), `at25_wait_ready` passes `read_poll_timeout` `false, USEC_PER_MSEC, USEC_PER_MSEC *
   EE_TIMEOUT` where sleep, timeout and sleep-before-read belong: it polls without sleeping and
   gives up after 1 ms, inside the EEPROM's write cycle (5 ms at most). The write reports
   `ETIMEDOUT` though the data arrives; the twin records exactly that (`spi_write=timeout`, then the
-  read-back after the cycle). Not reported upstream yet.
+  read-back after the cycle). Already known: "eeprom: at25: fix read_poll_timeout argument order"
+  (Markus Breitenberger, 2026-08-26, tested on an M95512W), not applied as of 2026-12-06; once the
+  Raspberry Pi kernel has it, the twin's expected `spi_write=timeout` becomes `ok`.
 - **Deterministic:** besides `-icount shift=0,sleep=off`, QEMU's guest randomness has a fixed
   seed (`-seed`: the KASLR and RNG seeds raspi5b puts in the tree, the RNG200), the firmware's
   real-time clock a fixed base on the virtual clock (`-rtc base=...,clock=vm`), and the guest
