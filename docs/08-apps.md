@@ -144,7 +144,8 @@ regulation (UNECE R156: safe state, consent), cost and power (night tariffs, cha
 | Time window | 02:00–04:00 UTC | yes |
 
 - The deployment document carries the signed activation policy (e.g. "idle OR night window OR
-  technician confirms"). Evaluation needs live device state, so it happens in the executor, not the
+  technician confirms"); its format and the first gates (UTC window, inhibitor locks) are in
+  docs/24 §3.5. Evaluation needs live device state, so it happens in the executor, not the
   verifier (the verifier still only says `Install`).
 - Emergency override ("activate as soon as possible") for critical patches is an explicit right.
 - Config changes that apply without restart need no gate.
@@ -155,4 +156,5 @@ regulation (UNECE R156: safe state, consent), cost and power (night tariffs, cha
 1. Removal ("absent" deployments).
 2. Permission grants (opaque strings) in deployment documents, covered by the deployer's grantable
    patterns (intersected along delegations).
-3. Failed installs reported in device facts, so the verifier stops retrying.
+3. ~~Failed installs reported in device facts, so the verifier stops retrying.~~ Solved in the
+   decider instead (2026-12-06, docs/24 §3.8): not retrying is not an authorization question.

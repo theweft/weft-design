@@ -112,8 +112,9 @@ which authoring tools and backends use. The verifier never sees names.
 5. **Locks**: owned by the issuers of the lowest-priority fragments that lock a path. Others cannot
    change it at any priority unless their rights include `locks.override`; attempts are reported as
    `Locked` conflicts.
-6. Deployments: highest priority wins; different artifacts at that priority → `DeploymentTie`,
-   nothing installed, current version keeps running.
+6. Deployments: highest priority wins; different artifacts (or the same artifact with different
+   activation policies, docs/24 §3.5) at that priority → `DeploymentTie`, nothing installed,
+   current version keeps running.
 7. Validate the result against the component's JSON Schema (plugin, outside the verifier).
 
 Cross-cutting dimensions (e.g. device model vs. site) are decided by the tenant's profile: give one a

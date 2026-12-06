@@ -151,6 +151,21 @@ outside the built-in set is a profile decision.
 ### 3.5 Activation gates, first set
 
 Evaluated in the executor (08-apps.md), on the signed policy in the deployment document.
+Decided 2026-12-06: the policy is an optional `activation` field of the deployment, a list of
+alternatives (any one opens the gate), each a map naming its `gate`:
+`[{gate: "window", from: 120, to: 240}, {gate: "no_inhibitors"}]` (minutes after midnight UTC;
+`from > to` crosses midnight). No field: activate at once, as before. weft-verifier checks only
+this shape (1 to 8 alternatives, names of at most 64 bytes, VER-029) and passes the policy,
+unchanged, with `Install`; it never evaluates gates, so a new gate kind needs no verifier change.
+The executor evaluates it (AGT-025); a gate it does not know, or with bad fields, never opens.
+The same artifact with different policies from different issuers at the top priority is a
+`DeploymentTie`. Considered and not taken: gates only in the device's local configuration
+(simpler, but the deployer could not tell an urgent patch from a routine one, and it would not be
+signed), and a separate signed policy document per component (timing without re-signing
+deployments, but a second version stream, precedence rules between the two, and "why did it not
+activate" spread over two documents). Deferred: a right for "activate immediately" (meaningless
+while a missing field means "immediately"; it matters once sites can require gates), device
+state and approval gates, and local limits that narrow the signed policy.
 
 | Gate | L2 step 1 |
 |---|---|
@@ -195,10 +210,14 @@ the test image (2026-12-04); the test image moves the state there with systemd d
 
 ### 3.8 Failed installs stop being retried
 
-`Failed` and `RolledBack` become device facts the decider passes to the verifier: "artifact X failed
-on this device". The verifier then reports the deployment as failed instead of choosing it again,
-until a newer deployment arrives (a new version, a new artifact, or an explicit retry). Needs a
-weft-verifier change (08-apps.md, gap 3).
+Decided 2026-12-06, differently from this proposal: in the decider, not the verifier. Holding back
+an authorized install is a liveness question; it can never let anything unauthorized in, so it
+does not belong in the trusted core. `Install` names the deployment documents it comes from; when
+the executor reports an install as failed for good (`Failed`, `RolledBack`), the decider keeps
+those digests (persisted with what is installed) and does not hand the install over again while
+it comes only from them. Any newer deployment document, even of the same artifact, is tried:
+re-signing with a higher version is the explicit retry. Failures the next round may get past (a
+closed gate, a missing artifact) are retried (AGT-026).
 
 ## 4. Testing
 
@@ -244,7 +263,8 @@ installs as device facts.
 1. Artifact store and state machine with a fake backend, in the turmoil simulation.
 2. SWUpdate backend and bootloader adapters; Yocto VM image with A/B; end-to-end test with real
    crashes.
-3. Gates (time window, inhibitor locks) and failed installs as device facts (verifier change).
+3. ~~Gates (time window, inhibitor locks) and failed installs not retried~~ done 2026-12-06 (§8.2);
+   the VM scenarios follow.
 4. PolarFire Disco Kit on real hardware.
 
 ## 8. Implemented (2026-12-04)
@@ -309,5 +329,31 @@ Found on the way, all fixed:
 - The test stick's mount gave up after 10 s while udev was still slow to label it; the mount now
   waits without a limit (it never blocks boot).
 
-Not yet: streaming file I/O in the store, gates (step 3), failed installs as device facts,
-SWUpdate key provisioning (§6), hardware (step 4).
+Not yet: streaming file I/O in the store, SWUpdate key provisioning (§6), hardware (step 4).
+
+### 8.2 Gates and failed installs (2026-12-06)
+
+Order step 3, across the three repositories:
+
+- **weft-verifier** (VER-029): the optional `activation` field (§3.5), checked for shape and
+  passed through; `Install` also lists its deployment documents' digests.
+- **weft-cli** (CLI-006): `weft deploy --window 22:30-04:00 --when-not-inhibited` signs a policy;
+  `weft check` shows it on documents and actions. Bad windows are refused before signing.
+- **weft-agent**: the executor's `gates` module (AGT-025) opens a `window` on the system clock
+  (closed while the clock reads before 2026, i.e. unset) and `no_inhibitors` on logind's
+  `ListInhibitors` (block-mode locks on shutdown, through `busctl`). The OS updater's `Installed`
+  phase is the waiting state: the slot is written but not armed, so a power cut or an unrelated
+  reboot cannot boot it; the instruction reports "waiting for activation: <why>" and the next
+  round checks again. Install hooks get the policy as `WEFT_ACTIVATION` (JSON) to honour. The
+  decider holds back installs that failed for good (§3.8, AGT-026); the executor protocol gained
+  the policy in install requests and a "failed for good" response.
+- **Tests:** the power-cut simulation gained a gated update (an app holds an inhibitor lock for 1
+  to 5 checks, power cuts at random, 200 seeds): the slot is never armed before the gate opens,
+  and the update then completes; ignoring the gate in the updater makes it fail on the first
+  seed. Unit tests cover windows across midnight, unknown time, unknown and malformed gates,
+  logind's reply format, the executor with a closed gate (image written, slot not armed, no
+  reboot) and a refused install reported as permanent, and the decider holding a failed install
+  across a restart until a newer deployment arrives.
+
+Not yet: the VM scenarios (a closed window, a held inhibitor lock, a rolled-back update not
+retried), so SYS-051 stays Draft until they pass.
