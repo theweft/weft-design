@@ -146,9 +146,9 @@ Rust hub that wires the endpoints from the board netlist and keeps them causally
 400 kHz, 87 µs per UART byte at 115200 baud). The VideoCore firmware and EEPROM bootloader cannot
 be emulated; `tryboot`/`autoboot.txt` would be emulated in the machine model. Slow and Linux-first,
 so it complements weft-sim rather than replacing it. Candidates in [09-prior-art.md](09-prior-art.md).
-A first step exists since 2026-12-06 (docs/23 §9.6): Linux on QEMU's `raspi4b` (BCM2711, as on
-the CM4) with `-icount`, its stock I2C drivers against the hub's chip models through a small QEMU
-device, deterministic over repeated runs.
+Since 2026-12-06 (docs/23 §9.7) the CM5 twin runs Raspberry Pi OS's kernel on the out-of-tree
+BCM2712 machine with an RP1 model of weft's own behind PCIe2, its stock I2C, SPI and GPIO drivers
+against the hub's chip models, deterministic to the nanosecond over repeated runs.
 
 ### Event scheduler
 

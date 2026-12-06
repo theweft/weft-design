@@ -356,6 +356,8 @@ The MCU's pins on the board's nets, both ways, in the same Renode test:
 
 ### 9.6 The CM5 twin's first step: Linux in QEMU (2026-12-06)
 
+Superseded the same day by §9.7, which runs on the BCM2712 with RP1; kept for the record.
+
 The direction of docs/04 (QEMU on TCG with `-icount`, low-speed controllers forwarded to the hub)
 on the closest machine QEMU has: `raspi4b`, the BCM2711 of the CM4. No QEMU models the CM5's
 BCM2712 (the out-of-tree `raspi5b` in [09-prior-art.md](09-prior-art.md) is the next candidate),
@@ -388,10 +390,77 @@ and the CM5's I2C sits in RP1, which nobody models yet. weft-parts `cosim/qemu`,
   I2C model ends every message with a stop (no repeated start); no SPI or GPIO forwarding yet; no
   CI job, because CI would build QEMU (about 25 minutes) on every run.
 
-### 9.7 Not yet
+### 9.7 The CM5 twin on the BCM2712 with RP1 (2026-12-06)
 
-- The CM5's own SoC (BCM2712 via the out-of-tree `raspi5b` machine) and RP1; SPI and GPIOs from
-  QEMU; a Remote Port adapter if QEMU's upstream series lands.
+The CM5's own chips: the Raspberry Pi OS kernel for the BCM2712 and its stock drivers, through
+RP1, against the hub's chip models. weft-parts `cosim/qemu`, `just twin` in `nix develop .#twin`.
+
+- **SoC:** the out-of-tree `raspi5b` machine (hatter6822/rpi5_machine, GPL-2.0, pinned commit;
+  [09-prior-art.md](09-prior-art.md)) on QEMU 11.1.2: its patch series and new files, minus a
+  backport 11.1.2 already has and its tests and documentation, which do not apply to 11.1.2.
+  It models the BCM2712 with its three PCIe root complexes and the MIP MSI controllers, and starts
+  PCIe2 as the firmware leaves it. The firmware's CM5 IO board tree boots on it (the machine
+  writes its own model name, "Raspberry Pi 5 Model B", into the tree).
+- **RP1** (`cosim/qemu/rp1.c`, `rp1_gpio.c`, written from the Raspberry Pi kernel's drivers and
+  device tree, rpi-6.18.y): a PCIe endpoint behind PCIe2 (1de4:0001, revision 2, 61 MSI-X
+  vectors; BAR1 the 4 MiB peripheral window at PCI address 0, BAR2 the shared SRAM). Inside:
+  SYSINFO (chip ID 0x20001927), a clocks register file whose PLLs lock, the `MSIX_CFG` interrupt
+  block (enable, level acknowledge), I2C0 to I2C6 (QEMU's own `designware-i2c`), SPI0 to SPI8 (a
+  new DesignWare APB SSI model, `dw_apb_ssi.c`; QEMU has none), and GPIO with IO_BANK, SYS_RIO and
+  PADS (function select, overrides, edge and level events, the bank interrupts). The rest
+  (Ethernet, USB, DMA, UARTs, PIO, video) reads as zero and is disabled in the guest's tree. Not
+  checked against silicon: values the drivers do not reveal (FIFO depths, reset values, unused
+  status bits) are guesses, marked in the code, to check on a CM5.
+- **Bridges to the hub**, one connection: `weft-hub-i2c` per address on an RP1 I2C bus;
+  `weft-hub-spi` per chip select on an RP1 SPI bus, its chip select an RP1 pin (the kernel drives
+  SPI0's chip selects as GPIOs), each byte a request on a held transaction (`x<byte> +`), released
+  when chip select rises; `weft-hub-gpio` joins RP1 pins to nets: a pin's drive becomes `drive`,
+  the net comes back through `watch`. While anything is watched, the connection syncs at the
+  hub's next-change hint (§9.4) with a timer on the virtual clock, so an edge reaches the pin at
+  its own time.
+- **Guest:** Raspberry Pi OS's kernel (6.18.50-v8-16k+, from a pinned firmware release, the same
+  file rpi5_machine tests with), its modules for the tested drivers, the firmware's
+  `bcm2712-rpi-cm5-cm5io.dtb` with an overlay that puts the test HAT on the 40-pin header (I2C1:
+  24LC32A with WP on GPIO 17, ADS1115 with ALERT/RDY on GPIO 4 as a falling-edge interrupt; SPI0:
+  25AA02E48 on chip select 0; LDAC on GPIO 27), and a static Rust `/init`.
+- **What runs**, all stock drivers: `at24` writes and reads back a page over the DesignWare I2C
+  driver, driving WP low for the write and polling the write cycle (4 NACKs); `ti-ads1015` reads
+  8000 and reports three threshold events, each an ALERT edge through RP1's GPIO interrupt, RP1's
+  MSI-X, the MIP and the GIC; `at25` reads the EUI-48 (`0004a3123456`) and writes four bytes over
+  the DesignWare SPI driver; the GPIO character device toggles LDAC. The test checks the session
+  with the hub: WP low before the write and high after, LDAC high, low, high, and each ALERT edge
+  followed by the handler's I2C read of the conversion register: 7.9, 7.9 and 11.6 µs (guest time,
+  instructions at 1 ns each).
+- **Found a kernel bug:** since "eeprom: at25: convert to spi-mem API" (Linux 6.17, still so in
+  mainline), `at25_wait_ready` passes `read_poll_timeout` `false, USEC_PER_MSEC, USEC_PER_MSEC *
+  EE_TIMEOUT` where sleep, timeout and sleep-before-read belong: it polls without sleeping and
+  gives up after 1 ms, inside the EEPROM's write cycle (5 ms at most). The write reports
+  `ETIMEDOUT` though the data arrives; the twin records exactly that (`spi_write=timeout`, then the
+  read-back after the cycle). Not reported upstream yet.
+- **Deterministic:** besides `-icount shift=0,sleep=off`, QEMU's guest randomness has a fixed
+  seed (`-seed`: the KASLR and RNG seeds raspi5b puts in the tree, the RNG200), the firmware's
+  real-time clock a fixed base on the virtual clock (`-rtc base=...,clock=vm`), and the guest
+  powers off when done instead of the test quitting QEMU at a wall-clock moment. The test runs
+  the twin twice and compares the sessions with the hub, to the nanosecond (1 567 lines).
+- **Cost:** 7 to 9 s of wall time per run (2.4 s of guest time); `just twin` with its two runs
+  takes about 28 s. The patched QEMU builds in about 12 minutes with Nix on 4 cores; its closure
+  (139 MiB) is cached in CI under a key made of the flake, its lock and the QEMU sources, so it
+  is built only when one of those changes (weft-parts job `twin`).
+- **Method:** times are the hub's simulated nanoseconds from the session log (`target/tmp/
+  weft-twin/session.log`): the ALERT latency is the time of the hub's `event ... /ALERT low` line
+  to the next I2C request to 0x48; wall times are single runs on the development machine (Intel
+  Core i5-8350U, 4 cores, release QEMU, debug test binary).
+- **Limits:** QEMU's controllers finish at once, so bus time exists only on the hub's clock; pins
+  driven by I2C and SPI functions are not routed through the pin model (their controllers reach
+  the targets on QEMU buses); RP1's UARTs, PWM, Ethernet and USB are not modelled; RP1 and the
+  board model's values unverified until a CM5 is at hand.
+
+### 9.8 Not yet
+
+- The checks against a real CM5: register values RP1's model guessed, the same test on the
+  hardware with the HAT (same session, real times).
+- RP1's UARTs (PL011, QEMU has them) and the HAT's UART; Ethernet and USB if a test needs them;
+  a Remote Port adapter if QEMU's upstream series lands.
 - UART, SPI and CAN requests (the interface table in docs/21).
 - Several external simulators synchronising with each other only through the hub works by
   construction (each is an initiator), but is not tested with two processes yet.
