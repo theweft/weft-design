@@ -374,7 +374,7 @@ DOCS: docs/15 §1
 
 [REQUIREMENT]
 UID: SYS-034
-STATUS: Draft
+STATUS: Active
 VERIFICATION: Test
 TITLE: T5: authenticated peers
 STATEMENT: >>>

@@ -154,9 +154,14 @@ The executor runs component `app/<name>` (prefix configurable) as systemd servic
 - **Tested:** unit tests with fake `podman`/`systemctl`; NixOS VM (`weft-agent tests/vm/apps.nix`)
   with real Podman: sandbox checked inside the container, a volume grant, a reboot, a crashing
   version rolled back and held, an unsupported grant refused, removal.
-- **Not yet:** app configuration mounted into the container (it is written to
-  `/etc/weft/config/app/<name>.json`), hardware profiles (`hw:`), conduits (`net:`), rootless
-  user namespaces, the app manifest (one image per app for now), multi-service apps.
+- **Configuration (AGT-034):** the app's effective configuration appears read-only as
+  `/config/config.json` (an empty object when there is none). The executor copies it into a
+  directory per app, mounted at `/config` (a directory, so atomic replacement stays visible), on
+  install and on every change, and restarts a running app to read it. A configuration that makes
+  the app crash is not rolled back yet (systemd keeps restarting it; the report shows it).
+- **Not yet:** configuration validation against the app's schema, reload without restart,
+  hardware profiles (`hw:`), conduits (`net:`), rootless user namespaces, the app manifest (one
+  image per app for now), multi-service apps.
 
 ## Lifecycle
 

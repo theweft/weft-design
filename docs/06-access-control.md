@@ -71,7 +71,7 @@ Two layers on purpose:
 | **Telemetry authenticity** | Identity-bound namespace at the first hop; optional batch signatures end to end | Per-message signatures are too expensive for telemetry |
 
 **Rules:**
-- **Identity binding**: Zenoh links use mTLS (TLS or QUIC); the certificate's identity is the ACL subject.
+- **Identity binding**: Zenoh links use mTLS (TLS or QUIC); the certificate's identity is the ACL subject. (Implemented 2026-12-06 for TLS links: weft-agent `sync --tls-*`, docs/20 §5; the ACLs themselves are next.)
   The first rule every node gets: a subject may only `put` under `weft/{tenant}/{its-id}/**`.
   If Zenoh's ACL has no per-identity substitution, the compiler generates one rule per device.
 - **Every node enforces its own sessions**: routers for their links, peers for their direct peer links,

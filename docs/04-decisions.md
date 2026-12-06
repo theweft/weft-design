@@ -284,7 +284,7 @@ After L1:
 
 - L2: SWUpdate, bootc and Podman backends; activation gates. Step 1 proposed 2026-12-04 in [24-l2-os-updates.md](24-l2-os-updates.md): artifact store, persisted install state machine, SWUpdate as a one-shot process with its own signature check as well, first gates (time window, systemd inhibitor locks), health check then confirm or reject, bootloader watchdog and boot counter as the last line, failed installs as device facts.
   Status 2026-12-06: OS updates through SWUpdate done in a VM (also streamed), gates, failed installs held, removal and grants; Podman/Quadlet apps with grants (docs/08); PolarFire Disco Kit image ready, board runs pending.
-- L3: Zenoh and MQTT transport adapters (the Mosquitto ↔ Zenoh ↔ broker prototype); Shadow for scale tests. Started 2026-12-06: Zenoh adapter and the sync process (docs/20 §5), tested between two VMs; next: mutual TLS (T5), reported state over the network, MQTT through Zenoh's bridge.
+- L3: Zenoh and MQTT transport adapters (the Mosquitto ↔ Zenoh ↔ broker prototype); Shadow for scale tests. Started 2026-12-06: Zenoh adapter and the sync process (docs/20 §5), tested between two VMs; then mutual TLS (T5) and reported state over the network (same day). Next: transport ACLs (T6), MQTT through Zenoh's bridge, artifacts over the network.
 - Deep evaluations: thin-edge.io, SWUpdate, Flight Control, Mender, Eclipse Kanto/Ankaios, hawkBit, Margo.
 - Verifier assurance backlog (07-minimal-tcb.md §1b): no-panic link check as a CI ratchet, Kani
   proofs for the CBOR decoder and the pattern algebra, fuzzing in CI.

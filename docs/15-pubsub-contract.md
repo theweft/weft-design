@@ -109,7 +109,7 @@ Rules for the interface:
 - It is outside the trusted code. Anything coming from a transport is untrusted input to the verifier.
 - `request` and `serve` are emulated with correlated topics on transports without request/response.
 
-**Implemented subset (2026-12-06):** weft-agent's `Transport` trait has `publish` and `recv` over a fixed set of subscriptions; the first adapter is Zenoh (`weft-zenoh`), which drops samples on invalid keys or above <!--f:pubsub.payload_preferred-->64 KiB<!--/f--> on arrival and queues at most 1024 messages (best effort). Attributes, request/response and link state come with the first user that needs them (docs/20 §5).
+**Implemented subset (2026-12-06):** weft-agent's `Transport` trait has `publish` and `recv` over a fixed set of subscriptions; the first adapter is Zenoh (`weft-zenoh`), which drops samples on invalid keys or above <!--f:pubsub.payload_preferred-->64 KiB<!--/f--> on arrival and queues at most 1024 messages (best effort). Subscriptions take keys (with everything below them) and `KeyPattern`s with whole-segment `*` (T1's single-level wildcard). T5 is mutual TLS on Zenoh links (docs/20 §5). Attributes, request/response and link state come with the first user that needs them.
 
 ## 6. Bridges between transports
 
